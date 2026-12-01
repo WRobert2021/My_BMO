@@ -59,7 +59,7 @@ map. Plugin overviews contain only their local subset.
 | GalaxyRVR | feature | `bmo.features.galaxy_rvr` | `galaxy_rvr_config.py` | GalaxyRVR Qt/Tk | snapshots only | joystick/network/photo workers while open | `test_galaxy_rvr.py` |
 | Pup Pairs | mode | `bmo.modes.matching_game` | mode settings | Matching Qt/Tk | score history | mode/UI lifecycle | `test_matching_game.py`, `test_modes.py` |
 | Twenty Questions | mode | `bmo.modes.twenty_questions` | mode settings | Twenty Questions Qt/legacy | learned JSONL/history JSON | model calls during mode | `test_twenty_questions.py`, `test_modes.py` |
-| iMessage Relay | feature/service, experimental | opt-in `bmo.features.imessage_relay`; nested `relay`, `receiver`, and `tools` packages | two domain examples plus disabled feature entry | Relay Qt status/reconciliation view | receiver SQLite plus per-job relay SQLite | enabled receiver listener; one on-demand reconciliation worker | `test_imessage_*.py` |
+| iMessage Relay | feature/service, experimental | opt-in `bmo.features.imessage_relay`; nested `relay`, `receiver`, `outbound`, and `tools` packages | receiver/control examples plus disabled incoming/outbound feature gates | Relay Qt feed, embedded media, reactions, and confirmed text composer | receiver SQLite, published media, and optional outbound SQLite | receiver listener, phone-control worker, and optional outbound submission worker | `test_imessage_*.py` |
 
 ## Relay and tooling
 
@@ -67,8 +67,9 @@ map. Plugin overviews contain only their local subset.
 | --- | --- | --- |
 | `bmo/features/imessage_relay/relay/` | parsing, discovery queue, sender, reconciliation, and stable live snapshots | iMessage Relay backend |
 | `bmo/features/imessage_relay/receiver/` | HMAC/wire config, idempotent receipt store, and HTTP(S) listener | iMessage Relay receiver |
-| `bmo/features/imessage_relay/tools/` | redacted schema and manual live acceptance CLIs | iMessage Relay operator tooling |
-| `bmo/features/imessage_relay/feature.py`, `bmo/qt/views/imessage_relay.py`, `bmo/qt/qml/IMessageRelayView.qml` | opt-in BMO lifecycle, status, reconciliation controls, and Qt view | iMessage Relay runtime integration |
+| `bmo/features/imessage_relay/outbound/` | canonical outbound commands, private kiosk state, authenticated client, media staging, and one-shot confirmation | iMessage Relay outbound |
+| `bmo/features/imessage_relay/tools/` | redacted schema/live acceptance CLIs and private-safe outbound feature switch | iMessage Relay operator tooling |
+| `bmo/features/imessage_relay/feature.py`, `bmo/qt/views/imessage_relay.py`, `bmo/qt/qml/IMessageRelayView.qml` | opt-in receiver/control/outbound lifecycle, private feed, contained media, and confirmed text UI | iMessage Relay runtime integration |
 | `config/example.*.json` | tracked schemas without private values | core or named plugin |
 | `tests/extension_modules/` | importable registration proof fixtures | extension framework tests |
 | `tests/test_*` | focused core/plugin/platform/integration coverage | corresponding row above |

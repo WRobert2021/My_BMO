@@ -256,5 +256,7 @@ Invented and physical acceptance must cover:
 - unchanged Apple database, WAL/SHM, attachments, ownership, POSIX mode bits,
   content, and Messages process state (apart from the explicit read-only ACL).
 
-Stop when the physical incoming matrix passes. Outbound text, media, and
-reaction commands remain Stage 13 and require separate authorization.
+Stop when the physical incoming matrix passes. Outbound remains Stage 13: new
+single-recipient text has since passed its separate physical gate, while reply,
+media, reactions, and every later live command still require independent
+implementation and authorization.

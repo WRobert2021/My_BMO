@@ -21,32 +21,34 @@ This project turns a Raspberry Pi into a fully functional, conversational AI age
 
 ## Experimental iMessage Relay
 
-An incremental, read-only iMessage relay is being designed for a
-Dopamine/rootless jailbroken iPhone and this Raspberry Pi kiosk. Its initial
-scope is incoming iMessage text, photos, videos, and tapbacks, with explicit
-kiosk acknowledgements and duplicate-safe delivery.
+The relay connects a Dopamine/rootless jailbroken iPhone to the Raspberry Pi
+kiosk. Stage 12 production incoming delivery is active and physically accepted
+for text, photos, videos, and tapbacks. The standalone Python 3.9 phone runtime
+observes Messages changes, retains only a cursor and undelivered identifiers,
+and pushes normalized events to the kiosk's authenticated durable receiver.
+The kiosk builds its own receipt database and never mounts, copies, or polls
+the phone's Messages database during normal operation.
 
-Stage 12 uses the original event-driven design. The standalone Python 3.9.6
-`phone_relay` runtime observes Messages changes, retains only a cursor and
-undelivered event identifiers, and pushes new incoming events to the kiosk's
-authenticated durable receiver. The kiosk builds its own receipt database and
-does not mount, copy, or poll the phone's Messages database during normal
-operation. Local implementation is complete; private TLS provisioning and the
-physical activation matrix remain. Outbound replies, media sends, and
-reactions remain gated for Stage 13.
+Stage 13 outbound remains experimental. New single-recipient iMessage text has
+passed the complete kiosk-confirmation-to-recipient path through the
+SpringBoard helper. Reply text, photo/video sends, and reactions remain gated;
+their protocol scaffolding is not yet a production sending claim.
 
 Safety boundaries:
 
 - Apple's Messages database and attachments are strictly read-only.
 - The phone backlog stores identifiers and retry state, not message bodies or
   attachment copies; kiosk receipts use separate private storage.
-- Message sending and SMS/MMS relay are outside the initial scope.
+- Outbound is iMessage-only; implicit SMS/MMS fallback is prohibited.
 - The abandoned snapshot publisher and SSHFS production path are not part of
-  Stage 12. Phone deployment remains an explicit later operator action.
+  production.
+- Every deployment or physical send requires its own explicit authorization;
+  ambiguous sends never retry automatically.
 - Secrets and private message or attachment content must not enter tracked
   configuration, logs, fixtures, or documentation.
 
 Developer references: [relay overview](agent_docs/plugins/imessage_relay/overview.md),
+[Stage 13 outbound](agent_docs/plugins/imessage_relay/components/production_outbound.md),
 [receiver protocol](agent_docs/plugins/imessage_relay/api/receiver_protocol.md),
 and opt-in [Messages schema evidence](agent_docs/plugins/imessage_relay/evidence/messages_schema.md).
 
@@ -86,6 +88,7 @@ be-more-agent/
 │   ├── compact_face.json      # Local shared face layout/animation settings
 │   ├── imessage_relay.json    # Local relay-state/retry settings (ignored)
 │   ├── imessage_receiver.json # Local receiver settings (ignored)
+│   ├── imessage_phone_control.json # Local phone control/outbound settings (ignored)
 ├── bmo/data/                  # Plugin-owned local data
 │   ├── 20_questions/          # Base, learned, and recent-target data (ignored)
 │   ├── calendar/              # Local events and acknowledgments (ignored)
@@ -234,6 +237,11 @@ Configuration is split by audience:
   owner-only paths. `config/imessage_relay.json` remains a development example
   for the completed simulated sender; it is not the Stage 12 production phone
   configuration.
+- `config/imessage_phone_control.json` owns authenticated kiosk-to-phone
+  health, resume, reconciliation, and Stage 13 outbound transport. Its TLS and
+  HMAC material stays in ignored owner-only paths. `outbound_enabled` and the
+  private outbound-state path belong to the relay entry in
+  `config/features.json`.
 
 The normal application runtime does **not** create these local files. If a file
 is absent or invalid, BMO reports a parsing error when applicable without
@@ -252,10 +260,12 @@ cp config/example.compact_face.json config/compact_face.json
 cp config/example.imessage_relay.json config/imessage_relay.json
 ```
 
-The event-driven Stage 12 phone-agent configuration and deployment procedure is
-not implemented yet. Do not install the retired snapshot publisher or add an
-SSHFS source setting. The current migration and acceptance plan is documented
-in [`production_incoming.md`](agent_docs/plugins/imessage_relay/components/production_incoming.md).
+The event-driven Stage 12 phone agent is implemented and deployed. Do not
+restore the retired snapshot publisher or add an SSHFS source setting. Current
+incoming ownership is documented in
+[`production_incoming.md`](agent_docs/plugins/imessage_relay/components/production_incoming.md),
+and current outbound gates are documented in
+[`production_outbound.md`](agent_docs/plugins/imessage_relay/components/production_outbound.md).
 
 When upgrading from the former root `config.json`, move its `features` and
 `modes` entries into `config/features.json` and put every other entry in

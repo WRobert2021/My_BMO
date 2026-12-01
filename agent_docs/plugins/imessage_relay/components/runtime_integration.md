@@ -2,10 +2,11 @@
 
 ## Current boundary
 
-The opt-in `bmo.features.imessage_relay` plugin currently owns only the kiosk
-receiver, durable receipt/attachment store, and private Qt feed. The abandoned
-Stage 12 SSHFS mount, kiosk-side Apple parser, continuous sender worker, and
-local source reconciliation have been removed.
+The opt-in `bmo.features.imessage_relay` plugin owns the kiosk receiver,
+durable receipt/attachment store, phone-control coordinator, optional outbound
+text coordinator, and private Qt feed/composer. The abandoned Stage 12 SSHFS
+mount, kiosk-side Apple parser, continuous sender worker, and local source
+reconciliation remain removed.
 
 Import and menu metadata remain resource-free. A disabled, invalid, or missing
 relay cannot block BMO or later plugins.
@@ -18,6 +19,9 @@ The feature entry accepts:
   `config/imessage_receiver.json`; and
 - `phone_control_config_path`, defaulting to
   `config/imessage_phone_control.json`; and
+- `outbound_enabled`, defaulting to `false`; and
+- `outbound_state_path`, defaulting to
+  `config/private/imessage_outbound.db`; and
 - `reconciliation_recent_days`, a validated phone-control bound from 1 through
   31.
 
@@ -42,14 +46,18 @@ Enabled registration:
 3. binds and starts one owned receiver thread; and
 4. starts the independent phone-control coordinator when its private
    configuration is valid; and
-5. exposes aggregate status plus a bounded private incoming feed selected and
+5. creates the independent outbound text coordinator only when
+   `outbound_enabled` and its private state/control configuration are valid;
+   and
+6. exposes aggregate status plus a bounded private incoming feed selected and
    rendered newest-first by Apple source time; and
-6. lazily publishes completed attachment blobs into the configured user-facing
+7. lazily publishes completed attachment blobs into the configured user-facing
    media directories when they enter that feed.
 
 Failure registers a degraded relay surface without preventing BMO startup.
-Cleanup closes the view, stops and joins the listener, closes the socket/store,
-and releases the port exactly once.
+Cleanup closes the view and pending confirmation, joins any outbound submission
+worker, closes its transport/store, stops and joins the listener/control worker,
+closes the receiver socket/store, and releases the port exactly once.
 
 The Stage 12 kiosk control coordinator is independently failure-isolated. It
 sends an authenticated resume request when the receiver starts, uses a
@@ -90,15 +98,19 @@ may arrive within one receipt-clock tick. The two-second refresh reads local
 state only. The message model changes only when feed content changes and
 preserves a non-top scroll position.
 
-Each feed item also retains its stable message ID, chat ID, and participant IDs
-for Stage 13 reply/reaction preparation. They are inert metadata in the current
-incoming-only Qt surface: viewing or selecting an item cannot enqueue or send
-an outbound command.
+Each feed item retains its stable message ID, chat ID, and participant IDs for
+Stage 13 reply/reaction preparation. Viewing or selecting an item cannot send.
+When the optional outbound coordinator is available, **NEW MESSAGE** and reply
+actions open a composer, resolve context from the current feed, and show a
+separate exact recipient/text review. Only the matching one-shot **SEND**
+confirmation starts background submission. Production Apple execution is
+currently accepted only for new single-recipient text; replies remain blocked
+on the phone before the native send boundary.
 
 Each completed attachment is rendered as a touch-sized inline preview rather
 than a generic button. Photos show the actual local image and open when the
-preview is pressed. Videos use a compact play tile, and audio retains a labeled
-playback tile until physical audio testing is available. The Qt adapter permits
+preview is pressed. Videos use a compact play tile, and audio uses a labeled
+playback tile with the same stored-media boundary. The Qt adapter permits
 selecting only a current feed path that exists as a regular, non-symlink file.
 Photos render in a contained detail view following the Album presentation
 pattern. Video and audio use the version-matched Qt Multimedia player within
@@ -144,3 +156,7 @@ single-flight reconciliation, and control cleanup. Receiver and attachment
 protocol behavior remains owned by `tests/test_imessage_receiver.py` and
 `tests/test_imessage_attachments.py`. `tests/test_imessage_notifications.py`
 owns read-only count/delta semantics and failure behavior.
+`tests/test_imessage_outbound.py` owns command/state/client/confirmation and
+coordinator behavior; `tests/test_imessage_outbound_configuration.py` owns the
+private-safe feature switch. Outbound registration/UI failure isolation is
+also covered by `tests/test_imessage_runtime.py`.

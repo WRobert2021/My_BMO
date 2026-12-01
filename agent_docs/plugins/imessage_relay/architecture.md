@@ -23,15 +23,15 @@ The two runtimes share a documented wire contract rather than importing one
 another. Compatibility is verified with common canonical JSON/signature/ACK
 vectors and real loopback tests.
 
-The phone launchd job runs as dedicated non-login `pi-bmo`; `mobile` remains the
-administrator account used for provisioning and recovery only. Because Apple's
-SMS tree is mode-private to `mobile`, setup grants `pi-bmo` only inherited
-read/traverse ACL rights on that tree. The relay account receives no Messages
-write authority, and Apple ownership and POSIX mode bits remain unchanged. The
-phone lacks Apple BSD `/bin/chmod`, so the standalone project owns a
-dependency-free Darwin ACL helper rather than depending on a shell ACL tool.
-The helper replaces/removes only the dedicated UID's allow entry and verifies
-that existing ownership/modes remain stable.
+The phone launchd job begins in the built-in `mobile` persona so iOS grants the
+protected SMS-path context, then its exact sudo-authorized launcher validates
+and permanently drops the long-running relay to dedicated non-login `pi-bmo`.
+`mobile` remains the provisioning/recovery administrator. Setup grants
+`pi-bmo` only inherited read/traverse ACL rights on the mode-private SMS tree;
+the account receives no Messages write authority, and Apple ownership/POSIX
+modes remain unchanged. The phone lacks Apple BSD `/bin/chmod`, so the sibling
+project owns a dependency-free Darwin ACL helper that changes only the
+dedicated UID's allow entry and verifies stable ownership/modes.
 
 ## Incoming state model
 
@@ -117,7 +117,9 @@ releases ports exactly once.
 The installed phone maintenance command is invoked from a `mobile` SSH session
 and controls the launchd unit rather than the Python process directly. Stop
 boots the job out so KeepAlive cannot restart it. Start validates fixed
-installed paths and bootstraps/kickstarts the unit. Confirmed uninstall revokes
+installed paths, removes any stale registration, bootstraps the unit, and
+verifies that its process is running; it does not use the hanging `kickstart`
+path. Confirmed uninstall revokes
 the exact relay ACL, deletes the `pi-bmo` service identity, removes only
 relay-owned paths, and retains Apple Messages data plus the `mobile`
 administrator account.
@@ -151,3 +153,9 @@ Unix-socket limit. Version 1 permits only a new single-recipient text
 command. The helper returns a generated GUID, and the relay records `sent` only
 after a bounded read-only query confirms that exact outgoing GUID. Direct Apple
 database writes remain prohibited.
+
+Native package `0.1.5` and its exact launch definitions are installed. One
+separately authorized new text passed kiosk confirmation, authenticated phone
+submission, exact outgoing-GUID evidence, phone history, and recipient
+delivery. That authorization is consumed. Reply, media, and reaction execution
+remain rejected and are the unfinished Stage 13 boundary.

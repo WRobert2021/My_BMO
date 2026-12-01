@@ -158,6 +158,25 @@ confirmation after invented-data simulation passes. Direct database writes,
 implicit recipient selection, silent duplicate sends, and credential embedding
 remain prohibited.
 
+## Stage 13 acceptance shape
+
+Stage 13 is accepted only when all scoped production Apple-execution paths pass:
+
+- new single-recipient iMessage text;
+- reply text bound to explicit recipient, chat, and source-message identity;
+- photo and video with verified bounded staging;
+- standard reaction add and remove bound to the exact message part; and
+- duplicate, lost-response, restart, offline, failure-isolation, cleanup, and
+  terminal-uncertainty behavior around every applicable path.
+
+Protocol/state scaffolding or invented execution does not count as physical
+Apple-send acceptance. Each kind first requires complete invented/local tests,
+then reviewed deployment and content-free preflight, then a new authorization
+naming the exact physical action. Authorization for one command is consumed by
+that attempt and never authorizes a retry or another kind. Group messaging,
+outbound audio, and carrier delivery/read receipts are not required for Stage
+13. Stop before Stage 14 even when this matrix is complete.
+
 ## Stage 14 polish gate
 
 Stage 14 is planned but not authorized to begin. It follows acceptance of the

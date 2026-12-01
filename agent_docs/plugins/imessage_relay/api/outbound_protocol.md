@@ -2,7 +2,7 @@
 
 ## Transport and authentication
 
-Stage 13 reserves two authenticated phone endpoints:
+Stage 13 reserves four authenticated phone endpoint shapes:
 
 - `POST /v1/outbound/commands` submits one canonical command.
 - `POST /v1/outbound/status` queries one stable command ID.
@@ -101,8 +101,8 @@ reused, cancelled, or post-close confirmation cannot produce a command.
 
 Preparing, inspecting, cancelling, expiring, or closing a confirmation never
 opens the outbox, contacts the phone, or invokes a send. Draft content is not
-persisted by this boundary. The future Qt action must call the authenticated
-client only with the command returned by a successful confirmation.
+persisted by this boundary. The Qt coordinator calls the authenticated client
+only with the command returned by a successful confirmation.
 
 ## Current availability
 
@@ -118,6 +118,8 @@ evidence. The executor is connected only to an exact opt-in launcher tuple. The
 tracked production launchd/sudoers definitions select it. Native package
 `0.1.5` and those definitions are installed; the strengthened content-free
 SpringBoard preflight returned `ready`, accepted no recipient or content, and
-performed no send. The production phone relay was then verified running.
-Kiosk enablement and exact one-shot UI confirmation remain separate. No
-successful physical outbound send has occurred.
+performed no send. The production phone relay was then verified running. The
+first separately authorized kiosk text subsequently completed with exact
+outgoing-GUID evidence, appeared in the phone's Messages history, and reached
+the recipient. Its one-shot authorization is consumed. Later messages and all
+reply, media, and reaction execution remain separately gated.
