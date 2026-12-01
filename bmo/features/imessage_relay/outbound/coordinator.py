@@ -143,7 +143,7 @@ class OutboundTextCoordinator:
         try:
             record = self._client.submit(command)
         except OutboundClientError as exc:
-            state = "failed"
+            state = "uncertain" if exc.uncertain else "failed"
             error_code = exc.code
         except OutboundStateError:
             state = "failed"

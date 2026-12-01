@@ -161,17 +161,21 @@ relay, authentication, durable reservation, and duplicate prevention remain in
 the restricted service. A trusted installer-created identity marker bridges
 the Procursus-only numeric service identity into SpringBoard, and the fixed
 socket address uses the short `/var/jb` rootless path to remain within Darwin's
-Unix-socket limit. Version 1 permits only a new single-recipient text
-command. The helper returns a generated GUID, and the relay records `sent` only
-after a bounded read-only query confirms that exact outgoing GUID. Direct Apple
-database writes remain prohibited.
+Unix-socket limit. The last physically accepted package `0.1.5` permits only a
+new single-recipient text command. Local `0.1.6` adds an
+explicit reply against an existing chat/message, with read-only source checks,
+native thread resolution, and fail-closed handling of ambiguous parts. The
+public wire shape is unchanged. The helper returns a generated GUID, and the
+relay records `sent` only after a bounded read-only query confirms that exact
+outgoing GUID. Direct Apple database writes remain prohibited.
 
 At the last recorded physical acceptance on 2026-10-02, native package `0.1.5`
 and its exact launch definitions were installed. One separately authorized new
 text passed kiosk confirmation, authenticated phone
 submission, exact outgoing-GUID evidence, phone history, and recipient
-delivery. That authorization is consumed. Reply, media, and reaction execution
-remain rejected and are the unfinished Stage 13 boundary.
+delivery. That authorization is consumed. Local reply implementation now awaits
+reviewed deployment and separate physical acceptance. Media and reaction
+execution remain unfinished Stage 13 work.
 
 See [progress](progress.md) for the later repository audit and the distinction
 between local verification and recorded device acceptance.

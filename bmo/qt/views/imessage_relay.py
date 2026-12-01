@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 from typing import Any
+from uuid import uuid4
 
 from PySide6.QtCore import QUrl
 
@@ -51,6 +52,7 @@ class QtIMessageRelayView(QtHostedView):
         self._reply_targets: dict[str, dict[str, object]] = {}
         self._composer: dict[str, object] | None = None
         self._confirmation: Any | None = None
+        self._reply_preview = ""
         self._outbound_state = "idle"
         super().__init__(host, on_close=on_close)
 
@@ -105,6 +107,7 @@ class QtIMessageRelayView(QtHostedView):
                     reply_targets[message_id] = {
                         "recipient_ids": recipient_ids,
                         "chat_id": chat_id,
+                        "preview": str(message.get("text") or "")[:300],
                     }
         self._attachments_by_path = attachments_by_path
         self._reply_targets = reply_targets
@@ -155,6 +158,7 @@ class QtIMessageRelayView(QtHostedView):
             "outboundAvailable": self._outbound_available(),
             "composer": self._composer,
             "outboundConfirmation": _confirmation_payload(self._confirmation),
+            "replyPreview": self._reply_preview,
             "outboundState": outbound_state,
             "outboundMessage": _outbound_status_message(
                 outbound_state,
@@ -182,6 +186,7 @@ class QtIMessageRelayView(QtHostedView):
             return
         if action == "relay_cancel_compose":
             self._composer = None
+            self._reply_preview = ""
             self.refresh()
             return
         if action == "relay_review_text":
@@ -222,10 +227,14 @@ class QtIMessageRelayView(QtHostedView):
         elif self._confirmation is not None:
             self.error = "Finish the current message confirmation first."
         else:
-            self._composer = {"mode": "new", "recipient": ""}
+            self._reply_preview = ""
+            self._composer = {"mode": "new", "recipient": "", "draftId": uuid4().hex}
         self.refresh()
 
     def _open_reply(self, message_id: str) -> None:
+        # Re-read the local feed at the action boundary, including when the
+        # two-second display refresh has not run since a receipt changed.
+        self.payload()
         target = self._reply_targets.get(message_id)
         if not self._outbound_available():
             self.error = "Outbound messaging is unavailable."
@@ -233,6 +242,8 @@ class QtIMessageRelayView(QtHostedView):
             self.error = "Finish the current message confirmation first."
         elif target is None:
             self.error = "That reply target is unavailable."
+        elif len(target["recipient_ids"]) != 1:
+            self.error = "Group replies are not available."
         else:
             recipients = target["recipient_ids"]
             assert isinstance(recipients, tuple)
@@ -240,7 +251,12 @@ class QtIMessageRelayView(QtHostedView):
                 "mode": "reply",
                 "recipient": ", ".join(recipients),
                 "messageId": message_id,
+                "chatId": target["chat_id"],
+                "recipientIds": list(recipients),
+                "replyPreview": target["preview"],
+                "draftId": uuid4().hex,
             }
+            self._reply_preview = str(target["preview"])
         self.refresh()
 
     def _review_text(self, value: str) -> None:
@@ -265,10 +281,22 @@ class QtIMessageRelayView(QtHostedView):
                 return
             mode = self._composer.get("mode")
             if mode == "reply":
+                self.payload()
                 message_id = self._composer.get("messageId")
                 target = self._reply_targets.get(str(message_id))
                 if target is None:
                     self.error = "That reply target is unavailable."
+                    self._composer = None
+                    self._reply_preview = ""
+                    self.refresh()
+                    return
+                if (
+                    target["chat_id"] != self._composer.get("chatId")
+                    or list(target["recipient_ids"]) != self._composer.get("recipientIds")
+                ):
+                    self.error = "That reply target changed. Open the message again."
+                    self._composer = None
+                    self._reply_preview = ""
                     self.refresh()
                     return
                 recipient_ids = target["recipient_ids"]
@@ -305,6 +333,20 @@ class QtIMessageRelayView(QtHostedView):
             )
         )
 
+    def close(self) -> None:
+        if self.closed:
+            return
+        confirmation = _confirmation_payload(self._confirmation)
+        self._confirmation = None
+        self._composer = None
+        self._reply_preview = ""
+        if confirmation is not None and self.cancel_outbound is not None:
+            try:
+                self.cancel_outbound(str(confirmation["confirmation_id"]))
+            except Exception:
+                pass
+        super().close()
+
     def _confirm(self, confirmation_id: str) -> None:
         confirmation = _confirmation_payload(self._confirmation)
         if (
@@ -323,6 +365,7 @@ class QtIMessageRelayView(QtHostedView):
             started = False
         if started:
             self._confirmation = None
+            self._reply_preview = ""
             self._outbound_state = "submitting"
         elif not self.error:
             self.error = "Message could not be submitted."
@@ -344,6 +387,7 @@ class QtIMessageRelayView(QtHostedView):
                 self.error = _outbound_error_message(str(code))
             else:
                 self._confirmation = None
+                self._reply_preview = ""
                 self._outbound_state = "idle"
         self.refresh()
 
@@ -507,6 +551,12 @@ def _outbound_status_message(state: str, error_code: str | None) -> str:
             "phone_unreachable": "The phone could not be reached.",
             "apple_send_not_enabled": "Phone outbound messaging is not enabled.",
             "outbound_state_unavailable": "Outbound message state is unavailable.",
+            "apple_reply_target_unavailable": "The original message is no longer available on the phone.",
+            "apple_reply_target_mismatch": "The conversation no longer matches this reply. Open the message again.",
+            "apple_reply_destination_mismatch": "The conversation no longer matches this reply. Open the message again.",
+            "apple_reply_target_ambiguous": "This message has multiple parts and cannot be replied to yet.",
+            "apple_reply_selector_unavailable": "Replying is unavailable on the phone.",
+            "apple_reply_thread_unavailable": "The phone could not prepare a reply to this message.",
         }
         return messages.get(error_code, "Message was not sent.")
     if state == "unavailable":

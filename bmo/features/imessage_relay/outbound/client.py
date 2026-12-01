@@ -37,9 +37,10 @@ MAX_OUTBOUND_RESPONSE_BYTES = 64 * 1024
 class OutboundClientError(RuntimeError):
     """An outbound operation failed without exposing message content."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, uncertain: bool = False) -> None:
         super().__init__(code)
         self.code = code
+        self.uncertain = uncertain
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,10 +214,12 @@ class OutboundCommandClient:
             return self._store.apply_ack(ack)
         except OutboundClientError as exc:
             self._mark_uncertain(command.command_id, exc.code)
-            raise
+            raise OutboundClientError(exc.code, uncertain=True) from exc
         except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
             self._mark_uncertain(command.command_id, "phone_unreachable")
-            raise OutboundClientError("phone_unreachable") from exc
+            raise OutboundClientError("phone_unreachable", uncertain=True) from exc
+        except OutboundStateError as exc:
+            raise OutboundClientError("outbound_state_unavailable", uncertain=True) from exc
 
     def status(self, command_id: str) -> OutboundCommandRecord:
         self._require_open()
@@ -294,7 +297,7 @@ class OutboundCommandClient:
         try:
             self._store.mark_uncertain(command_id, error_code)
         except OutboundStateError as exc:
-            raise OutboundClientError("outbound_state_unavailable") from exc
+            raise OutboundClientError("outbound_state_unavailable", uncertain=True) from exc
 
     def _require_open(self) -> None:
         if self._closed:

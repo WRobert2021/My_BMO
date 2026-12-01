@@ -109,7 +109,17 @@ actions open a composer, resolve context from the current feed, and show a
 separate exact recipient/text review. Only the matching one-shot **SEND**
 confirmation starts background submission. Production Apple execution is
 currently accepted only for new single-recipient text; replies remain blocked
-on the phone before the native send boundary.
+on the last recorded installed helper. Local package `0.1.6` implements replies
+and awaits deployment/physical acceptance.
+
+Each composer has an in-memory draft ID. QML synchronizes fields after bindings
+settle only when that ID changes, pre-fills read-only reply recipients, and
+preserves edits during periodic status refresh. Reply composition and review
+show an original-message preview. The adapter re-reads the current feed before
+selection and review and rejects changed/missing targets. View close cancels
+its pending one-shot confirmation even while the plugin stays enabled.
+The coordinator retains `uncertain` for ambiguous submission/result-state
+failures instead of showing a definite send failure.
 
 Each completed attachment is rendered as a touch-sized inline preview rather
 than a generic button. Photos show the actual local image and open when the

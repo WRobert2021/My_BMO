@@ -402,14 +402,28 @@ Item {
 
         property var draft: viewModel.composer || {}
         property bool replying: draft.mode === "reply"
+        property string activeDraftId: ""
 
-        onVisibleChanged: {
-            if (visible) {
-                recipientField.text = draft.recipient || ""
-                messageField.text = ""
-                messageField.forceActiveFocus()
+        function syncDraft() {
+            if (!visible) {
+                activeDraftId = ""
+                return
             }
+            let nextId = String(draft.draftId || (draft.mode + ":" + (draft.messageId || "")))
+            if (nextId === activeDraftId)
+                return
+            activeDraftId = nextId
+            recipientField.text = draft.recipient || ""
+            messageField.text = ""
+            if (replying)
+                messageField.forceActiveFocus()
+            else
+                recipientField.forceActiveFocus()
         }
+
+        onVisibleChanged: Qt.callLater(syncDraft)
+        onDraftChanged: Qt.callLater(syncDraft)
+        Component.onCompleted: Qt.callLater(syncDraft)
 
         ColumnLayout {
             anchors.fill: parent
@@ -429,9 +443,20 @@ Item {
                 objectName: "relayRecipientField"
                 Layout.fillWidth: true
                 placeholderText: "+15555550100"
-                text: composePanel.draft.recipient || ""
                 readOnly: composePanel.replying
                 selectByMouse: true
+            }
+
+            Label {
+                objectName: "relayReplyPreview"
+                Layout.fillWidth: true
+                visible: composePanel.replying
+                text: "IN REPLY TO: " + (composePanel.draft.replyPreview || "Message")
+                textFormat: Text.PlainText
+                color: "#31586d"
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
 
             TextArea {
@@ -502,6 +527,17 @@ Item {
                 font.pixelSize: 15
                 font.bold: true
                 wrapMode: Text.Wrap
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: confirmationPanel.confirmation.is_reply === true
+                text: "IN REPLY TO: " + (viewModel.replyPreview || "Message")
+                textFormat: Text.PlainText
+                color: "#bde7ff"
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
 
             Rectangle {

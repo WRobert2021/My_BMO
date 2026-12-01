@@ -38,6 +38,8 @@ Text reply context is limited to these destination fields. There is no text
 reply part/thread field in version 1; `target_part` belongs to reaction commands.
 Any additional native reply context requires an explicit shared wire-contract
 decision before implementation.
+The initial local reply implementation instead resolves the thread on the
+phone and rejects ambiguous multipart sources; the public schema is unchanged.
 
 Protocol version 1 is fixed to the iMessage service. SMS/MMS fallback is not
 allowed implicitly and is not represented by this command model.
@@ -105,6 +107,11 @@ The kiosk client refuses submission while its record is `executing` or
 without another Apple call. A phone-side `uncertain` execution remains terminal
 and never retries automatically. Kiosk `sent`/`failed` states cannot regress.
 
+The kiosk client exposes `OutboundClientError(code, *, uncertain=False)`.
+Errors after submission or while committing its result set `uncertain=True`;
+the coordinator preserves that state in the UI. Preparation/state errors before
+submission retain definite-failure behavior.
+
 ## Kiosk confirmation boundary
 
 `OutboundConfirmationGate` is a resource-free, in-memory boundary between a
@@ -138,7 +145,29 @@ performed no send. The production phone relay was then verified running. The
 first separately authorized kiosk text subsequently completed with exact
 outgoing-GUID evidence, appeared in the phone's Messages history, and reached
 the recipient. Its one-shot authorization is consumed. Later messages and all
-reply, media, and reaction execution remain separately gated.
+reply, media, and reaction physical execution remain separately gated.
+
+## Local explicit-reply bridge extension
+
+Package `0.1.6` adds local reply execution; recorded device acceptance still
+covers `0.1.5` new text only. HTTP command schema and authentication are unchanged.
+The Python executor validates the exact incoming message/chat/sole recipient
+through one read-only Apple transaction before contacting native code.
+
+Private Unix-socket protocol version 1 adds two strict actions:
+
+- `preflight_reply`: exactly `protocol_version` and `action`, with no content;
+- `send_reply`: exactly `protocol_version`, `action`, `command_id`, `recipient`,
+  `text`, `chat_id`, and `reply_to_message_id`.
+
+Native code selects the existing chat by GUID and resolves the thread from the
+exact source message, never from caller-supplied thread data or a foreground
+chat. An ambiguous part, missing source, mismatched recipient/chat, SMS routing,
+or unavailable selector fails before `sendMessage:`. Entered-call exceptions,
+bridge loss, missing exact outgoing evidence, and malformed results remain
+uncertain with no automatic execution retry. Native responses retain the
+existing exact five fields: `protocol_version`, `state`, `command_id`, `guid`,
+and `error_code`.
 
 See [progress](../progress.md) for current local verification and the next
-implementation chapter. A documentation audit does not reverify live deployment.
+acceptance chapter. Local implementation/tests do not reverify live deployment.

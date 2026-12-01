@@ -8,11 +8,10 @@ private TLS/HMAC relationship but remains a separate command plane: outbound
 failure cannot stop incoming delivery or rewrite incoming receipt history.
 
 New single-recipient text is the only current production Apple-execution path.
-It passed end-to-end physical acceptance on 2026-10-02. Reply, group,
-photo/video, and reaction shapes fail before the native send boundary. Their
-protocol/state/staging implementations are scaffolding until each passes local
-simulation, deployment review, content-free preflight, and a separately
-authorized physical test.
+It passed end-to-end physical acceptance on 2026-10-02. Local package `0.1.6`
+implements explicit single-recipient replies and passes invented/local tests;
+deployment and physical reply acceptance remain pending. Groups, photo/video,
+and reaction shapes still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
 Outbound audio, groups, carrier delivery receipts, and Stage 14 polish are
@@ -36,8 +35,9 @@ Phone project:
 - `outbound.py`: durable reservation, execution states, and staging;
 - `service.py`: authenticated HTTP route ownership and failure isolation;
 - `springboard_outbound.py`: strict local native-helper client and exact-GUID
-  evidence; and
-- `native_sender/`: SpringBoard-injected Apple-send boundary.
+  evidence plus read-only reply-target validation; and
+- `native_sender/`: SpringBoard-injected Apple-send boundary;
+  `BMOReplyContext.h` owns testable existing-chat and thread selection.
 
 ## Command lifecycle
 
@@ -61,6 +61,9 @@ Phone project:
 `sent` means exact outgoing Apple GUID evidence was found. It is not a carrier
 delivery or read receipt. `failed` and `sent` are terminal. `uncertain` never
 automatically retries; status resolution precedes any new operator decision.
+`OutboundClientError.uncertain` preserves this distinction across the kiosk
+client/coordinator boundary, including a lost response or post-send state-write
+failure. A local prepare/enqueue failure remains a definite failure.
 
 ## Recipient, reply, and UI safety
 
@@ -84,11 +87,29 @@ The existing kiosk path already prepares reply text through
 `chat_id`, and `reply_to_message_id`. `tests/test_imessage_runtime.py` verifies
 that reply recipients/context come from the current feed even if composer input
 is tampered with; `tests/test_imessage_outbound.py` covers confirmation and
-simulated submission. These tests do not prove native reply execution.
-The next chapter must extend the phone socket/native boundary for that explicit
-context. Version 1 has no text reply part/thread field: `target_part` is a
-reaction field. If the native reply interface needs more context, define and
-test the matching wire contract first.
+simulated submission. Real QML tests verify recipient changes between reply
+targets and preservation of user edits during periodic refresh. The adapter
+re-reads the local feed before selection/review, rejects changed or missing
+destinations, and cancels a pending confirmation on view close.
+
+Local reply execution uses the unchanged public destination fields. Python
+checks one incoming ordinary iMessage, exactly one chat association, the exact
+chat GUID, sender, and sole chat participant through `mode=ro`/`query_only` in
+one transaction. The private bridge's `send_reply` action adds only `chat_id`
+and `reply_to_message_id` to the existing text request fields.
+
+Native reply preparation looks up the existing chat by GUID, verifies its
+recipient and iMessage account/routing, and loads only the exact source GUID
+through `IMChatHistoryController`, with a two-second bounded wait. It verifies
+chat membership, then reuses the source thread identifier or derives one from
+exactly one matching message part. Ambiguous multipart sources fail closed.
+The new-text action is preserved separately. No public text reply part/thread
+field was added; `target_part` remains reaction-only.
+
+Selector research references are [BlueBubbles IMCore documentation](https://github.com/BlueBubblesApp/bluebubbles-docs/blob/master/private-api/imcore-documentation.md)
+and [observed IMChatRegistry headers](https://github.com/nst/iOS-Runtime-Headers/blob/master/PrivateFrameworks/IMCore.framework/IMChatRegistry.h).
+This is API research, not evidence of availability on this phone. All helper
+code is project-owned; no upstream implementation or headers were copied.
 
 ## Media staging contract
 
@@ -118,7 +139,7 @@ IMDaemon but could not obtain a reliable sendable account. They are retired;
 their evidence is archived in `../history/stage_13.md`.
 
 The production boundary is native package
-`com.bmo.imessage-relay.sender` version `0.1.5`, injected only into SpringBoard
+`com.bmo.imessage-relay.sender`, injected only into SpringBoard
 through ElleKit. It:
 
 - listens only on `/var/jb/var/run/bmo-phone-relay/outbound.sock`;
@@ -128,7 +149,8 @@ through ElleKit. It:
 - loads only the required non-UI messaging frameworks;
 - verifies the exact account/registry/handle/message/chat selectors;
 - waits at most five seconds for a sendable iMessage account;
-- accepts content-free preflight or one canonical new single-recipient text;
+- preserves text preflight/new-text behavior; local `0.1.6` adds separate
+  `preflight_reply` and canonical single-recipient `send_reply` actions;
 - constructs text as `NSAttributedString` and the handle as already canonical;
 - calls `sendMessage:` at most once; and
 - returns only bounded state, command ID, GUID, and error code.
@@ -137,6 +159,11 @@ The `pi-bmo` Python executor then queries Apple's database with SQLite URI
 `mode=ro` plus `query_only` for that exact GUID and `is_from_me = 1`. Socket
 loss, malformed native output, missing evidence, or an exception after entering
 the Apple call is terminal `uncertain`.
+
+The updated manual maintenance `springboard-preflight` checks both text and
+reply readiness without taking a target or content. Production executor
+startup checks text readiness independently, so an unavailable reply selector
+does not disable working new texts or incoming delivery.
 
 The production launchd and sudoers definitions select only the exact
 `--enable-springboard-outbound` launcher tuple. Construction/preflight occurs
@@ -187,11 +214,13 @@ not a fresh device check:
 - The standalone phone suite passed 103 tests; focused deployment/native
   coverage passed 15 tests; package `0.1.5` built for `arm64` and `arm64e`.
 
-The 2026-12-01 audit rechecked the kiosk source and complete primary iMessage
-coverage. Exact results, loopback requirements, and limits are maintained in
+The 2026-12-01 local reply chapter rechecked the complete BMO and phone suites,
+the native candidate build, and the rendered reply composer/confirmation.
+Exact results, loopback requirements, and limits are maintained in
 [progress](../progress.md).
 
-The next chapter is explicit reply execution, followed by photo/video and then
-reaction add/remove. Each kind must preserve the existing durable/idempotent
-boundaries and pass invented tests before any new deployment or physical-send
-authorization is requested.
+Local `0.1.6` builds for `arm64`/`arm64e` and passes native invented-object,
+Python 3.9, kiosk, replay, lost-response/restart, and failure tests. This does
+not change the recorded installed version or authorize device contact. Next is
+reviewed reply deployment/preflight and separately authorized physical reply
+acceptance, followed by photo/video and reaction add/remove.

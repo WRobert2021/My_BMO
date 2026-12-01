@@ -229,6 +229,17 @@ class OutboundProtocolTests(unittest.TestCase):
             ("invented@example.test",),
         )
 
+    def test_reply_wire_vector_matches_standalone_phone_contract(self) -> None:
+        command = OutboundTextCommand("reply-command", CREATED_AT, destination(reply=True), "Invented reply")
+        body = encode_submit_request(request_id="request-1", command=command)
+        self.assertEqual(body,
+            b'{"command":{"command_id":"reply-command","created_at_utc":'
+            b'"2026-09-12T12:34:56+00:00","destination":{"chat_id":"chat-invented-1",'
+            b'"recipient_ids":["+15555550100"],"reply_to_message_id":"message-invented-1"},'
+            b'"kind":"text","schema_version":1,"text":"Invented reply"},'
+            b'"protocol_version":1,"request_id":"request-1"}')
+        self.assertEqual(decode_submit_request(body), ("request-1", command))
+
     def test_timestamp_and_text_are_bounded(self) -> None:
         for timestamp in (
             "2026-09-12T12:34:56",
@@ -703,6 +714,60 @@ class OutboundClientSimulationTests(unittest.TestCase):
 
         self.assertEqual(resolved.state, "sent")
         self.assertEqual(transport.executions, ["command-1"])
+
+    def test_reply_lost_ack_resolves_by_status_without_another_submission(self) -> None:
+        transport = SimulatedPhoneTransport()
+        transport.lose_next_ack = True
+        client = OutboundCommandClient(
+            client_config(), self.store, transport=transport,
+            clock=lambda: 2_000_000_000,
+        )
+        self.addCleanup(client.close)
+        command = OutboundTextCommand("reply-command", CREATED_AT, destination(reply=True), "Invented reply")
+        with self.assertRaises(OutboundClientError):
+            client.submit(command)
+        with self.assertRaisesRegex(OutboundClientError, "outbound_status_required"):
+            client.submit(command)
+        self.assertEqual(client.status(command.command_id).state, "sent")
+        self.assertEqual(transport.executions, [command.command_id])
+        record = self.store.get(command.command_id)
+        mapping = json.loads(record.command_json)
+        self.assertEqual(mapping["destination"]["chat_id"], "chat-invented-1")
+        self.assertEqual(mapping["destination"]["reply_to_message_id"], "message-invented-1")
+
+    def test_confirmed_reply_keeps_lost_response_uncertain_in_ui_and_outbox(self) -> None:
+        transport = SimulatedPhoneTransport()
+        transport.lose_next_ack = True
+        client = OutboundCommandClient(
+            client_config(), self.store, transport=transport, clock=lambda: 2_000_000_000,
+        )
+        coordinator = OutboundTextCoordinator(client)
+        self.addCleanup(coordinator.close)
+        completed = threading.Event()
+        prompt = coordinator.prepare_text(
+            recipient_ids=("+15555550100",), text="Invented reply",
+            chat_id="chat-invented-1", reply_to_message_id="message-invented-1",
+        )
+        self.assertTrue(coordinator.confirm(prompt.confirmation_id, completed.set))
+        self.assertTrue(completed.wait(2))
+        self.assertEqual(coordinator.status().state, "uncertain")
+        self.assertEqual(self.store.get(prompt.command_id).state, "uncertain")
+        self.assertEqual(transport.executions, [prompt.command_id])
+        self.assertEqual(client.status(prompt.command_id).state, "sent")
+
+    def test_post_send_state_failure_remains_uncertain(self) -> None:
+        transport = SimulatedPhoneTransport()
+        client = OutboundCommandClient(
+            client_config(), self.store, transport=transport, clock=lambda: 2_000_000_000,
+        )
+        self.addCleanup(client.close)
+        command = OutboundTextCommand("reply-command", CREATED_AT, destination(reply=True), "Invented reply")
+        with unittest.mock.patch.object(self.store, "apply_ack", side_effect=OutboundStateError("invented state failure")):
+            with self.assertRaises(OutboundClientError) as raised:
+                client.submit(command)
+        self.assertTrue(raised.exception.uncertain)
+        self.assertEqual(raised.exception.code, "outbound_state_unavailable")
+        self.assertEqual(transport.executions, [command.command_id])
 
     def test_invalid_response_is_uncertain_and_content_is_not_in_error(self) -> None:
         class InvalidTransport:

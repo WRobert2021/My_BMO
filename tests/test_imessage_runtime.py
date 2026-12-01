@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -32,7 +34,7 @@ from bmo.features.imessage_relay.receiver import (
     sign_request,
 )
 from bmo.features.imessage_relay.phone_control import PhoneControlRuntimeStatus
-from bmo.features.imessage_relay.outbound import OutboundConfirmation
+from bmo.features.imessage_relay.outbound import OutboundConfirmation, OutboundTextCoordinator
 from bmo.features.imessage_relay.relay import (
     Direction,
     EventKind,
@@ -919,6 +921,151 @@ class IMessageRuntimeViewTests(unittest.TestCase):
 
         self.assertEqual(view.payload()["error"], "Outbound messaging is unavailable.")
         self.assertIsNone(view.payload()["composer"])
+
+    def _reply_view(self):
+        feed = [{
+            "kind": "message", "message_id": "message123", "chat_id": "chat123",
+            "participant_ids": ("+15555550100",), "sender": "+15555550100",
+            "text": "Invented original message", "attachments": (), "reactions": (),
+        }]
+        coordinator = OutboundTextCoordinator(Mock())
+        self.addCleanup(coordinator.close)
+        view = QtIMessageRelayView(
+            Mock(), status_provider=self.status, reconcile_recent=Mock(),
+            reconcile_month=Mock(), on_close=Mock(), feed_provider=lambda: tuple(feed),
+            prepare_outbound_text=coordinator.prepare_text,
+            confirm_outbound=coordinator.confirm, cancel_outbound=coordinator.cancel,
+            outbound_status_provider=coordinator.status,
+        )
+        self.addCleanup(view.close)
+        view.payload()
+        return view, feed, coordinator
+
+    def test_reply_selection_rejects_a_removed_target_before_display_refresh(self) -> None:
+        view, feed, coordinator = self._reply_view()
+        feed.clear()
+        view.handle_action("relay_reply", "message123")
+        self.assertIsNone(view.payload()["composer"])
+        self.assertEqual(view.payload()["error"], "That reply target is unavailable.")
+        self.assertEqual(coordinator.status().state, "idle")
+
+    def test_reply_review_rejects_destination_changes_and_never_submits(self) -> None:
+        for field, value in (("chat_id", "changed-chat"), ("participant_ids", ("+15555550199",))):
+            with self.subTest(field=field):
+                view, feed, coordinator = self._reply_view()
+                view.handle_action("relay_reply", "message123")
+                feed[0][field] = value
+                view.handle_action("relay_review_text", json.dumps({
+                    "recipient": "+15555550100", "text": "Invented reply",
+                }))
+                payload = view.payload()
+                self.assertIsNone(payload["composer"])
+                self.assertIsNone(payload["outboundConfirmation"])
+                self.assertIn("target changed", payload["error"])
+                self.assertEqual(coordinator.status().state, "idle")
+                coordinator._client.submit.assert_not_called()
+
+    def test_reply_review_rejects_a_target_removed_after_composing(self) -> None:
+        view, feed, coordinator = self._reply_view()
+        view.handle_action("relay_reply", "message123")
+        feed.clear()
+        view.handle_action("relay_review_text", json.dumps({
+            "recipient": "+15555550100", "text": "Invented reply",
+        }))
+        self.assertIsNone(view.payload()["outboundConfirmation"])
+        self.assertIsNone(view.payload()["composer"])
+        coordinator._client.submit.assert_not_called()
+
+    def test_reply_review_shows_original_context_and_view_close_cancels_gate(self) -> None:
+        view, feed, coordinator = self._reply_view()
+        view.handle_action("relay_reply", "message123")
+        composer = view.payload()["composer"]
+        self.assertEqual(composer["recipient"], "+15555550100")
+        self.assertEqual(composer["replyPreview"], feed[0]["text"])
+        self.assertEqual(composer["chatId"], "chat123")
+        view.handle_action("relay_review_text", json.dumps({
+            "recipient": "forged-recipient", "text": "Invented reply",
+        }))
+        payload = view.payload()
+        self.assertEqual(payload["replyPreview"], feed[0]["text"])
+        self.assertTrue(payload["outboundConfirmation"]["is_reply"])
+        self.assertEqual(coordinator.status().state, "awaiting_confirmation")
+        view.close()
+        view.close()
+        self.assertEqual(coordinator.status().state, "idle")
+        coordinator.prepare_text(recipient_ids=("+15555550100",), text="Another invented draft")
+        coordinator._client.submit.assert_not_called()
+
+    def test_group_reply_is_unavailable_without_creating_a_confirmation(self) -> None:
+        view, feed, coordinator = self._reply_view()
+        feed[0]["participant_ids"] = ("+15555550100", "+15555550101")
+        view.handle_action("relay_reply", "message123")
+        self.assertEqual(view.payload()["error"], "Group replies are not available.")
+        self.assertIsNone(view.payload()["composer"])
+        coordinator._client.submit.assert_not_called()
+
+    def test_qml_reply_recipient_switch_and_draft_refresh(self) -> None:
+        script = r'''
+from pathlib import Path
+from PySide6.QtCore import QObject, QUrl, Slot
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQuick import QQuickView
+
+class Controller(QObject):
+    def __init__(self):
+        super().__init__()
+        self.requests = []
+
+    @Slot(str, str)
+    def requestViewAction(self, action, value):
+        self.requests.append((action, value))
+
+app = QGuiApplication([])
+controller = Controller()
+window = QQuickView()
+base = {"messages": [], "composer": None, "outboundConfirmation": None}
+window.setInitialProperties({"controller": controller, "viewModel": base})
+window.setSource(QUrl.fromLocalFile(str(Path("bmo/qt/qml/IMessageRelayView.qml").resolve())))
+assert window.status() == QQuickView.Ready, window.errors()
+window.resize(800, 420)
+window.show()
+root = window.rootObject()
+recipient = root.findChild(QObject, "relayRecipientField")
+message = root.findChild(QObject, "relayMessageField")
+
+def compose(draft):
+    root.setProperty("viewModel", dict(base, composer=draft))
+    for _ in range(3):
+        app.processEvents()
+
+first = {"mode": "reply", "draftId": "first", "messageId": "message-1", "recipient": "+15555550100"}
+compose(first)
+assert recipient.property("text") == "+15555550100"
+assert recipient.property("readOnly") is True
+message.setProperty("text", "Invented user draft")
+compose(dict(first))
+assert message.property("text") == "Invented user draft"
+second = dict(first, draftId="second", messageId="message-2", recipient="+15555550101")
+compose(second)
+assert recipient.property("text") == "+15555550101", recipient.property("text")
+assert message.property("text") == ""
+compose(None)
+compose({"mode": "new", "draftId": "new", "recipient": ""})
+recipient.setProperty("text", "+15555550199")
+message.setProperty("text", "Invented new text")
+compose({"mode": "new", "draftId": "new", "recipient": ""})
+assert recipient.property("text") == "+15555550199"
+assert message.property("text") == "Invented new text"
+assert all(action == "relay_refresh" for action, value in controller.requests), controller.requests
+window.close()
+'''
+        environment = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1")
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script],
+            cwd=Path(__file__).resolve().parents[1], env=environment,
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_tool_closes_view_before_service(self) -> None:
         service = Mock()

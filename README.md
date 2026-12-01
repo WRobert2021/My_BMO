@@ -31,8 +31,9 @@ the phone's Messages database during normal operation.
 
 Stage 13 outbound remains experimental. New single-recipient iMessage text has
 passed the complete kiosk-confirmation-to-recipient path through the
-SpringBoard helper. Reply text, photo/video sends, and reactions remain gated;
-their protocol scaffolding is not yet a production sending claim.
+SpringBoard helper. Explicit single-recipient reply text is implemented and
+tested locally in helper `0.1.6`, with deployment/physical acceptance pending.
+Photo/video sends and reactions remain unfinished and separately gated.
 
 Safety boundaries:
 

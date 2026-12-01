@@ -20,10 +20,10 @@ kiosk never mounts, copies, or polls Apple's Messages database.
 Stage 12 incoming delivery is complete. Stage 13 outbound is in progress. A
 new, single-recipient iMessage text has passed the complete production path,
 including kiosk confirmation, authenticated phone submission, exact outgoing
-GUID evidence, phone history, and recipient delivery. Reply text, photo/video,
-and reaction execution remain blocked pending their own implementation,
-invented tests, and separate physical authorizations. Stage 14 is planned but
-not authorized.
+GUID evidence, phone history, and recipient delivery. Explicit single-recipient
+replies are now implemented and tested locally, including native context tests,
+but await deployment and separate physical acceptance. Photo/video and reaction
+execution remain unfinished. Stage 14 is planned but not authorized.
 
 ## Ownership
 
@@ -83,7 +83,7 @@ requests. It durably reserves each command ID and digest before Apple execution,
 rejects conflicts, converts interrupted execution to terminal `uncertain`, and
 never automatically retries an Apple call.
 
-Production Apple execution uses native package `0.1.5`, a rootless helper
+The last physically accepted Apple path uses native package `0.1.5`, a rootless helper
 injected only into SpringBoard. It accepts a peer-credential-checked local
 request from `pi-bmo`, resolves a sendable iMessage account, and currently
 supports only a new single-recipient text. It constructs `NSAttributedString`,
@@ -91,9 +91,17 @@ uses the validated destination as canonical, calls `sendMessage:` at most once,
 and returns the generated GUID. The Python relay reports `sent` only after a
 bounded read-only query finds that exact outgoing GUID.
 
-Replies, groups, media, and reactions are rejected before the native send
-boundary. Their kiosk/phone protocol and staging code are tested scaffolding,
-not claims that Apple execution is available.
+Local package `0.1.6` additionally accepts an explicit reply with the exact chat
+and source-message GUID. Python validates that source read-only; native code
+resolves the existing chat and thread, rejects ambiguous parts and SMS/group
+routing, and preserves exact-GUID evidence and terminal uncertainty. The
+production new-text action is unchanged. Deployment and physical reply
+acceptance remain pending; groups, media, and reactions remain rejected.
+
+The kiosk pre-fills reply addressing, previews the original message, preserves
+edits during status refresh, and clears the draft when the target changes.
+Closing the view cancels its pending one-shot confirmation. Transport loss or a
+post-send state failure remains visibly `uncertain` in the coordinator.
 
 ## Configuration and lifecycle
 
@@ -144,10 +152,11 @@ side may degrade without blocking BMO or unrelated plugins.
 
 ## Verification and continuation
 
-The 2026-12-01 repository audit rechecked kiosk source and all primary iMessage
-tests. Phone tests, the native build, and physical new-text acceptance remain
-the recorded 2026-10-02 evidence. See [progress](progress.md) for exact results,
-verification limits, the reply implementation chapter, and current gates.
+The 2026-12-01 local reply chapter passed the complete BMO and standalone phone
+suites, executable invented native-context tests, a fat native `0.1.6` build,
+and an offscreen composer/confirmation inspection. Physical new-text acceptance
+remains the recorded 2026-10-02 evidence; physical reply acceptance is pending.
+See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage
 acceptance, `components/production_incoming.md` and

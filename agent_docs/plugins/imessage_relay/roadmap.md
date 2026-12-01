@@ -169,6 +169,11 @@ Stage 13 is accepted only when all scoped production Apple-execution paths pass:
 - duplicate, lost-response, restart, offline, failure-isolation, cleanup, and
   terminal-uncertainty behavior around every applicable path.
 
+The reply composer pre-fills recipients from the selected receipt, preserves
+the exact chat/message context through review, and cancels an unconsumed
+confirmation when the view closes. The initial reply chapter rejects ambiguous
+multipart targets until an explicit part-selection contract is verified.
+
 Protocol/state scaffolding or invented execution does not count as physical
 Apple-send acceptance. Each kind first requires complete invented/local tests,
 then reviewed deployment and content-free preflight, then a new authorization
