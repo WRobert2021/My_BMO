@@ -67,6 +67,12 @@ request at a time and schedules a bounded recent check weekly during a
 long-running process. Cleanup joins the control worker and closes its transport.
 It never reads Apple data or recreates the removed mount path.
 
+The phone-control coordinator uses `phone_control_config_path`, defaulting to
+`config/imessage_phone_control.json`; the tracked shape is
+`config/example.imessage_phone_control.json`. Missing or invalid control
+configuration leaves the receiver and feed available while disabling phone
+control and reconciliation.
+
 ## Notification count boundary
 
 `bmo.features.imessage_relay.received_message_count()` opens the existing
@@ -77,18 +83,16 @@ attachment-pending events do not inflate the count. This API starts no plugin
 resource and owns no badge state; a future notification feature decides whether
 and how to publish a typed runtime attention.
 
-Its private configuration path is `phone_control_config_path`, defaulting to
-`config/imessage_phone_control.json`; the tracked shape is
-`config/example.imessage_phone_control.json`. Missing or invalid control
-configuration leaves the receiver and feed available while clearly disabling
-phone control and reconciliation.
+The count functions take the existing receiver database path directly; they
+do not load phone-control configuration.
 
 ## UI
 
-The relay view is intentionally only a full-size incoming-message list. It does
-not render aggregate counters, receiver prose, headings, or reconciliation
-controls. A compact header dot is green only when both the kiosk receiver and
-phone control connection are healthy; it is red otherwise. Reconciliation
+The relay view centers on a full-size incoming-message list with optional
+outbound composition and review. It does not render aggregate counters,
+receiver prose, headings, or reconciliation controls. A compact header dot is
+green only when both the kiosk receiver and phone control connection are
+healthy; it is red otherwise. Reconciliation
 remains an owned background/control capability even though it is absent from
 this screen.
 

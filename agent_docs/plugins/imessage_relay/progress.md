@@ -4,7 +4,8 @@ current_stage: 13
 current_chapter: outbound reply implementation
 state: new_single_recipient_text_physically_accepted
 next_action: Extend the reviewed SpringBoard boundary for an explicit reply while keeping new-text behavior unchanged; complete invented tests before requesting any new physical-send authorization.
-last_verified: 2026-10-02
+last_verified: 2026-12-01
+last_physical_acceptance: 2026-10-02
 
 ## Stage index
 
@@ -19,20 +20,24 @@ last_verified: 2026-10-02
 | 13 | in progress | new single-recipient text passed end-to-end; reply, photo/video, and reactions remain gated |
 | 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
 
-## Verified live deployment
+## Last recorded live acceptance — 2026-10-02
 
-- Incoming phone-to-kiosk delivery remains active and physically accepted for
+The 2026-12-01 documentation audit checked repository source and local tests.
+It did not contact either device, inspect private configuration, or reverify
+the deployment below.
+
+- Incoming phone-to-kiosk delivery was active and physically accepted for
   text bursts, photo, video, reactions, offline recovery, stable newest-first
   presentation, and embedded media.
-- The phone service runs under dedicated non-login UID 1002/GID 1001
+- The phone service ran under dedicated non-login UID 1002/GID 1001
   (`pi-bmo`) after launch from the built-in `mobile` persona. Apple Messages
   access remains read-only through the scoped inherited ACL.
 - Native package `com.bmo.imessage-relay.sender` version `0.1.5`, ElleKit, the
-  production launchd definition, and the exact sudoers rules are installed.
+  production launchd definition, and the exact sudoers rules were installed.
 - `bmo-phone-relay springboard-preflight` returned
   `{"error_code":null,"state":"ready"}` and the production relay was verified
   running afterward.
-- The private kiosk feature gate is enabled. Its contents and credentials are
+- The private kiosk feature gate was enabled. Its contents and credentials are
   intentionally not inspected or recorded in tracked documentation.
 - One separately authorized new single-recipient text was confirmed once in
   the kiosk UI, verified by exact outgoing GUID in read-only Apple state,
@@ -67,8 +72,11 @@ last_verified: 2026-10-02
 
 Implement explicit text reply first, then photo/video, then reaction add/remove:
 
-1. Preserve explicit recipient, chat ID, source-message ID, and target part;
-   never infer the current foreground conversation.
+1. Reuse the existing text destination's `recipient_ids`, `chat_id`, and
+   `reply_to_message_id`; never infer the current foreground conversation.
+   `target_part` currently belongs only to reaction commands. If native replies
+   require additional thread/part context, define the matching kiosk/phone wire
+   contract and tests before extending execution.
 2. Extend the Python socket client and native request shape narrowly for the
    active kind. Reject every other new shape before framework use.
 3. Durably reserve the existing canonical command before Apple execution and
@@ -86,16 +94,26 @@ receipts, and Stage 14 polish are outside the current acceptance claim.
 
 ## Verification baseline
 
-- Kiosk iMessage suite: `165 passed, 2 skipped, 34 subtests passed` on the
-  development Mac during the 2026-10-02 handoff audit.
-- Standalone phone suite: `103 tests` passed under its Python 3.9 environment
-  during the same audit.
-- Native package `0.1.5` built successfully for `arm64` and `arm64e` with
-  Theos/`ldid`; the focused deployment/native tests passed `15 tests`.
-- `git diff --check` passed after the physical-acceptance documentation update.
-- No complete repository-wide suite was rerun for this documentation-only
-  handoff audit. Run the complete iMessage suites after the next behavior
-  change and the full BMO suite if that change crosses plugin boundaries.
+- On 2026-12-01, the existing kiosk-project `.venv` used CPython 3.13.12;
+  the Raspberry Pi deployment target remains Python 3.13.5.
+- Focused outbound/configuration checks: `31 passed, 13 subtests passed`.
+- Complete kiosk iMessage suite: `155 passed, 2 skipped, 34 subtests passed`,
+  with 10 failures caused by sandbox-denied loopback socket binding. All 10
+  affected tests passed when rerun with loopback access. Combined coverage is
+  `165 passed, 2 skipped, 34 subtests passed`. The two optional local-snapshot
+  tests skipped because their ignored snapshots were unavailable.
+- Reproduce from the repository root with
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider tests/test_imessage_*.py`;
+  loopback socket binding is required. Use invented fixtures only.
+- Documentation checks resolved 71 Markdown links and 20 source/test paths;
+  the corrected configurator `--help` and stale-guidance scan passed.
+- Last phone-side evidence remains the 2026-10-02 handoff: `103 tests` under
+  Python 3.9, `15 tests` for focused deployment/native coverage, and package
+  `0.1.5` built for `arm64`/`arm64e` with Theos/`ldid`. The sibling project and
+  native build were not reverified in this repository-only audit.
+- No complete BMO suite was rerun for these documentation-only changes. Run
+  the complete iMessage suites after the next behavior change and the full BMO
+  suite if that change crosses plugin boundaries.
 
 ## Safety and continuation notes
 

@@ -22,7 +22,7 @@ This project turns a Raspberry Pi into a fully functional, conversational AI age
 ## Experimental iMessage Relay
 
 The relay connects a Dopamine/rootless jailbroken iPhone to the Raspberry Pi
-kiosk. Stage 12 production incoming delivery is active and physically accepted
+kiosk. Stage 12 production incoming delivery has passed physical acceptance
 for text, photos, videos, and tapbacks. The standalone Python 3.9 phone runtime
 observes Messages changes, retains only a cursor and undelivered identifiers,
 and pushes normalized events to the kiosk's authenticated durable receiver.
@@ -48,7 +48,9 @@ Safety boundaries:
   configuration, logs, fixtures, or documentation.
 
 Developer references: [relay overview](agent_docs/plugins/imessage_relay/overview.md),
+[current progress and continuation](agent_docs/plugins/imessage_relay/progress.md),
 [Stage 13 outbound](agent_docs/plugins/imessage_relay/components/production_outbound.md),
+[outbound protocol](agent_docs/plugins/imessage_relay/api/outbound_protocol.md),
 [receiver protocol](agent_docs/plugins/imessage_relay/api/receiver_protocol.md),
 and opt-in [Messages schema evidence](agent_docs/plugins/imessage_relay/evidence/messages_schema.md).
 

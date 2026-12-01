@@ -26,7 +26,10 @@ Two separately deployable Python runtimes are required:
 
 The phone's Messages database and attachment tree remain external read-only
 inputs. The phone runtime may create only its own private configuration,
-identifier backlog, cursor, and bounded operational state.
+identifier backlog, cursor, and bounded operational state for incoming flow.
+Stage 13 separately owns the private outbound command ledger and media staging
+described in [production outbound](production_outbound.md); the incoming
+backlog remains identifier-only.
 
 The sibling project includes a rootless launchd example that runs continuously
 as the dedicated non-login `pi-bmo` account after one-time private provisioning.

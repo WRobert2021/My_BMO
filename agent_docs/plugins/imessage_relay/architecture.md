@@ -81,8 +81,9 @@ authorizes deletion of kiosk history.
 
 ## Non-negotiable source safety
 
-- Apple's Messages database, WAL/SHM, attachment tree, metadata, reactions,
-  read state, chats, permissions, and process state are read-only.
+- Apple's Messages database, WAL/SHM, attachment tree, and metadata are
+  read-only inputs. Incoming discovery does not mutate reactions, read state,
+  chats, permissions, or Apple process state.
 - Never issue INSERT/UPDATE/DELETE, DDL, checkpoint, journal-mode mutation,
   VACUUM, or attachment modifications against Apple's Messages storage.
 - Stage 12 observation never sends or changes Messages. Stage 13 may request a
@@ -91,9 +92,13 @@ authorizes deletion of kiosk history.
   write authority.
 - Use SQLite URI `mode=ro`, `PRAGMA query_only=ON`, and one read transaction.
   Do not use `immutable=1` for a changing WAL database.
-- Phone writable state is limited to private configuration, cursor/backlog,
-  retry metadata, and bounded non-content diagnostics.
-- Kiosk state is separate private receipt/nonce/attachment storage.
+- Incoming phone writable state is limited to private configuration,
+  cursor/backlog, retry/replay metadata, and bounded non-content diagnostics.
+  Stage 13 additionally owns a private outbound command ledger and verified
+  media staging; it does not relax Apple-storage protections.
+- Kiosk state is separate private receipt/nonce/attachment storage and, when
+  outbound is enabled, the canonical-command outbox. The incoming phone backlog
+  remains identifier-only; that limit does not describe outbound storage.
 - The public notification count boundary opens only that kiosk receiver state
   in read-only/query-only mode; its caller owns any last-seen checkpoint or
   runtime attention.
@@ -111,8 +116,15 @@ The failure-isolated phone control client sends resume at receiver startup,
 uses content-free health probes to detect a later network return, and schedules
 bounded recent reconciliation weekly. Missing or invalid control configuration
 does not affect the receiver or local feed. Cleanup closes the view, joins the
-control and receiver threads, closes both transports and the store, and
-releases ports exactly once.
+control and receiver threads, closes the control transport, receiver socket,
+and receiver store, and releases ports exactly once.
+
+Outbound registration independently constructs its coordinator, private outbox,
+and client only when `outbound_enabled` is true and its configuration is valid.
+No submission thread starts until exact UI confirmation. Outbound setup failure
+leaves incoming operation available; cleanup closes the confirmation gate,
+joins any submission worker, and closes the owned client/store before receiver
+cleanup.
 
 The installed phone maintenance command is invoked from a `mobile` SSH session
 and controls the launchd unit rather than the Python process directly. Stop
@@ -154,8 +166,12 @@ command. The helper returns a generated GUID, and the relay records `sent` only
 after a bounded read-only query confirms that exact outgoing GUID. Direct Apple
 database writes remain prohibited.
 
-Native package `0.1.5` and its exact launch definitions are installed. One
-separately authorized new text passed kiosk confirmation, authenticated phone
+At the last recorded physical acceptance on 2026-10-02, native package `0.1.5`
+and its exact launch definitions were installed. One separately authorized new
+text passed kiosk confirmation, authenticated phone
 submission, exact outgoing-GUID evidence, phone history, and recipient
 delivery. That authorization is consumed. Reply, media, and reaction execution
 remain rejected and are the unfinished Stage 13 boundary.
+
+See [progress](progress.md) for the later repository audit and the distinction
+between local verification and recorded device acceptance.

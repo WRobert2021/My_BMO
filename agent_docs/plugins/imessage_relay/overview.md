@@ -110,7 +110,7 @@ Private configuration remains ignored and owner-only. The outbound gate can be
 changed without printing private values:
 
 ```sh
-venv/bin/python -B -m \
+.venv/bin/python -B -m \
   bmo.features.imessage_relay.tools.configure_outbound enable
 ```
 
@@ -119,10 +119,12 @@ malformed JSON, disabled relay registration, and missing or duplicate relay
 entries. It atomically changes only `outbound_enabled`; `disable` uses the same
 contract.
 
-Import and menu metadata are resource-free. Enabled registration independently
-starts the receiver, phone-control coordinator, and optional outbound
-coordinator. Cleanup closes the view, confirmation gate, outbound client/store,
-control worker/transport, receiver thread/socket, and receipt store. Any one
+Import and menu metadata are resource-free. Enabled registration starts the
+receiver and, after receiver startup succeeds, the phone-control coordinator.
+It independently constructs the optional outbound coordinator/client/store;
+the outbound submission worker starts only after exact confirmation. Cleanup
+closes the view, confirmation gate, outbound client/store, control
+worker/transport, receiver thread/socket, and receipt store. Any one
 side may degrade without blocking BMO or unrelated plugins.
 
 ## Safety invariants
@@ -142,11 +144,10 @@ side may degrade without blocking BMO or unrelated plugins.
 
 ## Verification and continuation
 
-The current baseline is 165 passing kiosk iMessage tests, 2 skipped tests, and
-34 passing subtests; 103 passing standalone phone tests; 15 passing focused
-phone deployment/native tests; and a successful `arm64`/`arm64e` package build.
-The new-text production path has passed physically. See `progress.md` for the
-exact next chapter and current gates.
+The 2026-12-01 repository audit rechecked kiosk source and all primary iMessage
+tests. Phone tests, the native build, and physical new-text acceptance remain
+the recorded 2026-10-02 evidence. See [progress](progress.md) for exact results,
+verification limits, the reply implementation chapter, and current gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage
 acceptance, `components/production_incoming.md` and

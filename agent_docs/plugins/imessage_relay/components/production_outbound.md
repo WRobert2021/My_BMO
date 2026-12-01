@@ -79,6 +79,17 @@ time. Mismatch, expiry, cancellation, reuse, view cleanup, or coordinator
 shutdown fails closed. Draft inspection alone opens no durable state and makes
 no network request.
 
+The existing kiosk path already prepares reply text through
+`OutboundTextCoordinator.prepare_text`, using explicit `recipient_ids`, `text`,
+`chat_id`, and `reply_to_message_id`. `tests/test_imessage_runtime.py` verifies
+that reply recipients/context come from the current feed even if composer input
+is tampered with; `tests/test_imessage_outbound.py` covers confirmation and
+simulated submission. These tests do not prove native reply execution.
+The next chapter must extend the phone socket/native boundary for that explicit
+context. Version 1 has no text reply part/thread field: `target_part` is a
+reaction field. If the native reply interface needs more context, define and
+test the matching wire contract first.
+
 ## Media staging contract
 
 Media commands contain only bounded blob metadata: ID, leaf transfer name,
@@ -143,13 +154,17 @@ Operators may change only the private feature gate without displaying the
 configuration:
 
 ```sh
-venv/bin/python -B -m \
+.venv/bin/python -B -m \
   bmo.features.imessage_relay.tools.configure_outbound enable
 ```
 
 The tool requires an already enabled relay entry; rejects symlinks,
 non-private permissions, wrong ownership, malformed JSON, and ambiguous
 entries; atomically changes only `outbound_enabled`; and supports `disable`.
+
+The enabled coordinator/client/store are constructed at registration, while
+the submission worker starts only after exact confirmation. Outbound
+construction is independent of receiver startup.
 
 Plugin cleanup closes any pending confirmation, submission worker, transport,
 and owned outbox. Phone maintenance `stop` unloads the entire launchd job, so
@@ -159,16 +174,22 @@ the helper package paths without touching Apple Messages data.
 
 ## Physical and test status
 
+The following deployment facts are the last recorded 2026-10-02 acceptance,
+not a fresh device check:
+
 - Native package `0.1.5`, ElleKit, production launchd, and exact sudoers rules
-  are installed.
+  were installed.
 - Content-free `springboard-preflight` returned `ready`; the production relay
   was verified running.
 - One exact, separately authorized new text was released once through the kiosk
   UI, gained exact outgoing-GUID evidence, appeared on the phone, and reached
   the recipient. That authorization is consumed and its content is not tracked.
-- The kiosk iMessage suite last passed 165 tests with 2 skipped and 34 subtests.
-- The standalone phone suite last passed 103 tests; focused deployment/native
+- The standalone phone suite passed 103 tests; focused deployment/native
   coverage passed 15 tests; package `0.1.5` built for `arm64` and `arm64e`.
+
+The 2026-12-01 audit rechecked the kiosk source and complete primary iMessage
+coverage. Exact results, loopback requirements, and limits are maintained in
+[progress](../progress.md).
 
 The next chapter is explicit reply execution, followed by photo/video and then
 reaction add/remove. Each kind must preserve the existing durable/idempotent

@@ -2,7 +2,7 @@
 
 ## Transport and authentication
 
-Stage 13 reserves four authenticated phone endpoint shapes:
+Stage 13 defines four authenticated phone endpoint shapes:
 
 - `POST /v1/outbound/commands` submits one canonical command.
 - `POST /v1/outbound/status` queries one stable command ID.
@@ -11,10 +11,13 @@ Stage 13 reserves four authenticated phone endpoint shapes:
   one authenticated chunk of at most 64 KiB.
 
 Requests use the receiver protocol's `IMESSAGE-RELAY-HMAC-V1` canonical
-signature headers and production TLS. Request bodies are strict UTF-8 JSON,
-reject duplicate fields and non-finite numbers, and are limited to 64 KiB.
-The command and status paths are signed exactly; a signature for a control path
-cannot be replayed here.
+signature headers and production TLS. POST bodies are strict UTF-8 JSON with
+`Content-Type: application/json`; duplicate fields and non-finite numbers are
+rejected. PUT chunk bodies are raw bytes with
+`Content-Type: application/octet-stream`. Both body types are limited to 64 KiB.
+The exact HTTP method, full path, and body are signed; a signature for a control
+path cannot be replayed here. Responses use bounded JSON and must match the
+expected request and command/upload identity.
 
 ## Common command fields
 
@@ -30,6 +33,11 @@ Every command has:
 `recipient_ids` contains 1–32 unique canonical E.164 numbers or email
 addresses. The two context fields are explicitly `null` when unused. A reply
 target is invalid without a chat ID.
+
+Text reply context is limited to these destination fields. There is no text
+reply part/thread field in version 1; `target_part` belongs to reaction commands.
+Any additional native reply context requires an explicit shared wire-contract
+decision before implementation.
 
 Protocol version 1 is fixed to the iMessage service. SMS/MMS fallback is not
 allowed implicitly and is not represented by this command model.
@@ -84,11 +92,18 @@ Both sides compare the stable command ID and SHA-256 digest of canonical
 command JSON. Same ID and same digest is idempotent. Same ID with a different
 digest is a conflict and must not execute.
 
-`queued` means durably recorded, `executing` brackets the one Apple-service
-invocation, `sent` means that interface accepted it, `failed` is terminal, and
-`uncertain` means the call may have happened but its outcome is not proven.
-Terminal commands do not retry automatically. Status resolution precedes any
-operator decision about an uncertain command.
+`queued` means durably recorded. On the phone, `executing` brackets the one
+Apple-service invocation; the kiosk uses it for an in-flight submission.
+Production `sent` requires a bounded read-only query confirming the exact
+native-returned outgoing GUID with `is_from_me = 1`; it is not a recipient
+delivery/read receipt. The wire ACK contains state rather than the GUID.
+`failed` is terminal; `uncertain` means execution may have happened but its
+outcome is not proven.
+
+The kiosk client refuses submission while its record is `executing` or
+`uncertain`; an exact authenticated status query may resolve that local state
+without another Apple call. A phone-side `uncertain` execution remains terminal
+and never retries automatically. Kiosk `sent`/`failed` states cannot regress.
 
 ## Kiosk confirmation boundary
 
@@ -115,11 +130,15 @@ text client into the UI only when `outbound_enabled` is true. A local
 SpringBoard-injected helper and strict `pi-bmo` Unix-socket client now implement
 the selected single-recipient text boundary, including exact outgoing-GUID
 evidence. The executor is connected only to an exact opt-in launcher tuple. The
-tracked production launchd/sudoers definitions select it. Native package
-`0.1.5` and those definitions are installed; the strengthened content-free
-SpringBoard preflight returned `ready`, accepted no recipient or content, and
+tracked production launchd/sudoers definitions select it. At the last recorded
+physical acceptance on 2026-10-02, native package `0.1.5` and those definitions
+were installed; the strengthened content-free SpringBoard preflight returned
+`ready`, accepted no recipient or content, and
 performed no send. The production phone relay was then verified running. The
 first separately authorized kiosk text subsequently completed with exact
 outgoing-GUID evidence, appeared in the phone's Messages history, and reached
 the recipient. Its one-shot authorization is consumed. Later messages and all
 reply, media, and reaction execution remain separately gated.
+
+See [progress](../progress.md) for current local verification and the next
+implementation chapter. A documentation audit does not reverify live deployment.
