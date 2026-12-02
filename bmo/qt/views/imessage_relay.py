@@ -11,13 +11,26 @@ import re
 from typing import Any
 from uuid import uuid4
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QCoreApplication, QObject, QThread, QUrl, Signal, Slot, Qt
 
 from bmo.qt.views.base import QtHostedView
 
 
 _MONTH = re.compile(r"([0-9]{4})-(0[1-9]|1[0-2])\Z")
 _MAX_COMPOSE_ACTION_BYTES = 40 * 1024
+
+
+class _RelayRefresh(QObject):
+    requested = Signal()
+
+    def __init__(self, callback):
+        super().__init__()
+        self._callback = callback
+        self.requested.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
+
+    @Slot()
+    def _deliver(self):
+        self._callback()
 
 
 class QtIMessageRelayView(QtHostedView):
@@ -37,6 +50,10 @@ class QtIMessageRelayView(QtHostedView):
         confirm_outbound: Callable[..., bool] | None = None,
         cancel_outbound: Callable[[str], None] | None = None,
         outbound_status_provider: Callable[[], Any] | None = None,
+        prepare_outbound_media: Callable[..., bool] | None = None,
+        outbound_confirmation_provider: Callable[[], Any] | None = None,
+        cancel_outbound_preparation: Callable[[], None] | None = None,
+        voice_recorder_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.status_provider = status_provider
         self.reconcile_recent = reconcile_recent
@@ -46,6 +63,18 @@ class QtIMessageRelayView(QtHostedView):
         self.confirm_outbound = confirm_outbound
         self.cancel_outbound = cancel_outbound
         self.outbound_status_provider = outbound_status_provider
+        self.prepare_outbound_media = prepare_outbound_media
+        self.outbound_confirmation_provider = outbound_confirmation_provider
+        self.cancel_outbound_preparation = cancel_outbound_preparation
+        self._voice_recorder_factory = voice_recorder_factory
+        self._voice_recorder = None
+        self._draft_paths: tuple[Path, ...] = ()
+        self._draft_preview = None
+        self._media_preparing = False
+        # Plain adapter/metadata tests can construct this view without a Qt
+        # application. Create Qt-owned dispatch state only in an active GUI.
+        self._refresh_relay = (_RelayRefresh(lambda: QtHostedView.refresh(self))
+                               if QCoreApplication.instance() is not None else None)
         self.error = ""
         self._attachments_by_path: dict[str, dict[str, object]] = {}
         self._selected_attachment_path: str | None = None
@@ -55,6 +84,14 @@ class QtIMessageRelayView(QtHostedView):
         self._reply_preview = ""
         self._outbound_state = "idle"
         super().__init__(host, on_close=on_close)
+
+    def refresh(self, *_args, **_kwargs) -> None:
+        if self.closed:
+            return
+        if self._refresh_relay is None or QThread.currentThread() is self._refresh_relay.thread():
+            QtHostedView.refresh(self)
+        else:
+            self._refresh_relay.requested.emit()
 
     def payload(self) -> dict[str, object]:
         status = self.status_provider()
@@ -113,7 +150,7 @@ class QtIMessageRelayView(QtHostedView):
         self._reply_targets = reply_targets
         if self._selected_attachment_path not in attachments_by_path:
             self._selected_attachment_path = None
-        selected_attachment = self._selected_attachment()
+        selected_attachment = self._draft_preview or self._selected_attachment()
         outbound_state = self._outbound_state
         outbound_error_code = None
         if self.outbound_status_provider is not None:
@@ -124,6 +161,23 @@ class QtIMessageRelayView(QtHostedView):
             except Exception:
                 outbound_state = "unavailable"
                 outbound_error_code = "outbound_status_unavailable"
+        if self._media_preparing:
+            if outbound_state == "awaiting_confirmation" and self.outbound_confirmation_provider is not None:
+                self._confirmation = self.outbound_confirmation_provider()
+                if self._confirmation is not None:
+                    self._composer = None
+                    self._media_preparing = False
+            elif outbound_state in {"failed", "idle", "closed"}:
+                self._media_preparing = False
+        if self._confirmation is not None and self.outbound_confirmation_provider is not None:
+            confirmation = _confirmation_payload(self._confirmation)
+            if confirmation is not None and confirmation.get("kind") == "media":
+                pending = self.outbound_confirmation_provider()
+                if pending is None:
+                    self._confirmation = None
+                    self._clear_attachments()
+                    self.error = "Message confirmation expired. Compose it again."
+        draft_attachments = self._draft_attachments()
         return {
             "serviceState": status.service_state,
             "serviceMessage": _service_message(
@@ -156,6 +210,11 @@ class QtIMessageRelayView(QtHostedView):
             "messages": messages,
             "selectedAttachment": selected_attachment,
             "outboundAvailable": self._outbound_available(),
+            "attachmentsAvailable": self.prepare_outbound_media is not None,
+            "draftAttachments": draft_attachments,
+            "mediaPreparing": self._media_preparing,
+            "voiceState": self._voice_recorder.state if self._voice_recorder else "idle",
+            "voiceDurationSeconds": self._voice_recorder.duration_ms // 1000 if self._voice_recorder else 0,
             "composer": self._composer,
             "outboundConfirmation": _confirmation_payload(self._confirmation),
             "replyPreview": self._reply_preview,
@@ -175,6 +234,7 @@ class QtIMessageRelayView(QtHostedView):
             self._open_attachment(value)
             return
         if action == "relay_close_attachment":
+            self._draft_preview = None
             self._selected_attachment_path = None
             self.refresh()
             return
@@ -185,8 +245,35 @@ class QtIMessageRelayView(QtHostedView):
             self._open_reply(value)
             return
         if action == "relay_cancel_compose":
+            self._clear_attachments()
             self._composer = None
             self._reply_preview = ""
+            self.refresh()
+            return
+        if action == "relay_choose_attachments":
+            self._choose_attachments(value)
+            return
+        if action == "relay_clear_attachments":
+            self._clear_attachments()
+            self.refresh()
+            return
+        if action == "relay_record_voice":
+            self._record_voice()
+            return
+        if action == "relay_stop_voice":
+            if self._voice_recorder is not None:
+                self._voice_recorder.stop()
+            self.refresh()
+            return
+        if action == "relay_preview_outbound":
+            try:
+                index = int(value)
+                if index < 0:
+                    raise ValueError
+                selected = self._draft_attachments()[index]
+                self._draft_preview = dict(selected, mediaCategory=selected["media_category"])
+            except (ValueError, IndexError):
+                self.error = "That attachment preview is unavailable."
             self.refresh()
             return
         if action == "relay_review_text":
@@ -227,6 +314,7 @@ class QtIMessageRelayView(QtHostedView):
         elif self._confirmation is not None:
             self.error = "Finish the current message confirmation first."
         else:
+            self._clear_attachments()
             self._reply_preview = ""
             self._composer = {"mode": "new", "recipient": "", "draftId": uuid4().hex}
         self.refresh()
@@ -245,6 +333,7 @@ class QtIMessageRelayView(QtHostedView):
         elif len(target["recipient_ids"]) != 1:
             self.error = "Group replies are not available."
         else:
+            self._clear_attachments()
             recipients = target["recipient_ids"]
             assert isinstance(recipients, tuple)
             self._composer = {
@@ -275,7 +364,14 @@ class QtIMessageRelayView(QtHostedView):
             if not isinstance(recipient, str) or not isinstance(text, str):
                 raise ValueError
             text = text.strip()
-            if not text:
+            if self._voice_recorder is not None and text:
+                self.error = "Send text separately from a voice recording."
+                self.refresh()
+                return
+            has_media = bool(self._draft_paths) or (self._voice_recorder is not None and self._voice_recorder.state == "ready")
+            if self._voice_recorder is not None and self._voice_recorder.state in {"recording", "stopping"}:
+                raise ValueError("stop voice recording before review")
+            if not text and not has_media:
                 self.error = "Enter a message."
                 self.refresh()
                 return
@@ -308,19 +404,94 @@ class QtIMessageRelayView(QtHostedView):
                 )
                 chat_id = None
                 reply_to_message_id = None
-            self._confirmation = self.prepare_outbound_text(
+            arguments = dict(
                 recipient_ids=recipient_ids,
-                text=text,
+                text=(text or None) if has_media else text,
                 chat_id=chat_id,
                 reply_to_message_id=reply_to_message_id,
             )
+            if has_media:
+                if self.prepare_outbound_media is None:
+                    raise ValueError
+                self._media_preparing = self.prepare_outbound_media(
+                    **arguments, paths=self._draft_paths,
+                    voice_path=self._voice_recorder.path if self._voice_recorder is not None else None,
+                    on_complete=self.refresh,
+                )
+            else:
+                self._confirmation = self.prepare_outbound_text(**arguments)
         except Exception as exc:
             code = getattr(exc, "code", "outbound_draft_invalid")
             self.error = _outbound_error_message(str(code))
         else:
-            self._composer = None
+            if not self._media_preparing:
+                self._composer = None
             self._outbound_state = "review"
         self.refresh()
+
+    def _draft_attachments(self) -> list[dict[str, Any]]:
+        from bmo.features.imessage_relay.outbound.attachments import FORMATS
+        values = [{"label": path.name, "media_category": FORMATS[path.suffix.lower()][0],
+                   "source": QUrl.fromLocalFile(str(path)), "available": True}
+                  for path in self._draft_paths]
+        if self._voice_recorder is not None and self._voice_recorder.state == "ready":
+            values.append({"label": "Voice message", "media_category": "audio",
+                           "source": QUrl.fromLocalFile(str(self._voice_recorder.path)), "available": True})
+        return values
+
+    def _choose_attachments(self, value: str) -> None:
+        from bmo.features.imessage_relay.outbound.attachments import attachment_path
+        try:
+            if self._composer is None or self._media_preparing or self.prepare_outbound_media is None:
+                raise ValueError
+            if self._voice_recorder is not None:
+                raise ValueError
+            if len(value.encode("utf-8")) > _MAX_COMPOSE_ACTION_BYTES:
+                raise ValueError
+            raw = json.loads(value)
+            if not isinstance(raw, list) or not 1 <= len(raw) <= 10 or not all(isinstance(item, str) for item in raw):
+                raise ValueError
+            urls = [QUrl(item) for item in raw]
+            if not all(url.isLocalFile() for url in urls):
+                raise ValueError
+            paths = tuple(attachment_path(url.toLocalFile()) for url in urls)
+            if len(set(paths)) != len(paths):
+                raise ValueError
+            self._clear_attachments()
+            self._draft_paths = paths
+        except Exception:
+            self.error = "Choose up to 10 supported photos or videos."
+        self.refresh()
+
+    def _record_voice(self) -> None:
+        if self._composer is None or self._media_preparing or self.prepare_outbound_media is None:
+            return
+        if self._draft_paths:
+            self.error = "Discard the selected attachments before recording a voice message."
+            self.refresh()
+            return
+        self._clear_attachments()
+        try:
+            if self._voice_recorder_factory is None:
+                from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
+                factory = VoiceRecorder
+            else:
+                factory = self._voice_recorder_factory
+            self._voice_recorder = factory(self.refresh)
+            self._voice_recorder.start()
+        except Exception:
+            self.error = "The microphone could not start recording."
+        self.refresh()
+
+    def _clear_attachments(self) -> None:
+        if self._media_preparing and self.cancel_outbound_preparation is not None:
+            self.cancel_outbound_preparation()
+        self._media_preparing = False
+        self._draft_paths = ()
+        self._draft_preview = None
+        if self._voice_recorder is not None:
+            self._voice_recorder.close()
+            self._voice_recorder = None
 
     def _outbound_available(self) -> bool:
         return all(
@@ -336,6 +507,7 @@ class QtIMessageRelayView(QtHostedView):
     def close(self) -> None:
         if self.closed:
             return
+        self._clear_attachments()
         confirmation = _confirmation_payload(self._confirmation)
         self._confirmation = None
         self._composer = None
@@ -364,6 +536,7 @@ class QtIMessageRelayView(QtHostedView):
             self.error = _outbound_error_message(str(code))
             started = False
         if started:
+            self._clear_attachments()
             self._confirmation = None
             self._reply_preview = ""
             self._outbound_state = "submitting"
@@ -386,6 +559,7 @@ class QtIMessageRelayView(QtHostedView):
                 code = getattr(exc, "code", "outbound_cancel_failed")
                 self.error = _outbound_error_message(str(code))
             else:
+                self._clear_attachments()
                 self._confirmation = None
                 self._reply_preview = ""
                 self._outbound_state = "idle"
@@ -540,6 +714,10 @@ def _outbound_error_message(code: str) -> str:
 def _outbound_status_message(state: str, error_code: str | None) -> str:
     if state == "awaiting_confirmation":
         return "Review this message before sending."
+    if state == "preparing":
+        return "Preparing attachments…"
+    if state == "checking":
+        return "Checking attachment result…"
     if state in {"queued", "executing", "submitting"}:
         return "Sending message…"
     if state == "sent":
@@ -551,6 +729,16 @@ def _outbound_status_message(state: str, error_code: str | None) -> str:
             "phone_unreachable": "The phone could not be reached.",
             "apple_send_not_enabled": "Phone outbound messaging is not enabled.",
             "outbound_state_unavailable": "Outbound message state is unavailable.",
+            "outbound_media_source_unavailable": "An attachment could not be opened. Choose it again.",
+            "outbound_media_source_invalid": "Choose a supported photo or video.",
+            "outbound_media_source_changed": "An attachment changed. Choose it and review again.",
+            "outbound_media_too_large": "Attachments must total 512 MB or less.",
+            "outbound_media_digest_mismatch": "An attachment changed. Choose it and review again.",
+            "outbound_voice_encoding_failed": "The voice message could not be prepared. Record it again.",
+            "outbound_voice_encoder_unavailable": "Voice message encoding is unavailable.",
+            "apple_media_selector_unavailable": "Attachment sending is unavailable on the phone.",
+            "apple_media_import_failed": "The phone could not prepare the attachment. Nothing was sent.",
+            "apple_media_prepare_timeout": "The phone timed out preparing the attachment. Nothing was sent.",
             "apple_reply_target_unavailable": "The phone could not find the selected original message. Nothing was sent.",
             "apple_reply_database_unavailable": "The phone could not check the original message. Nothing was sent.",
             "apple_reply_lookup_timeout": "The phone timed out loading the original message. Nothing was sent.",

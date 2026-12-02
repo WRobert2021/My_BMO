@@ -108,14 +108,30 @@ When the optional outbound coordinator is available, **NEW MESSAGE** and reply
 actions open a composer, resolve context from the current feed, and show a
 separate exact recipient/text review. Only the matching one-shot **SEND**
 confirmation starts background submission. Production Apple execution is
-currently accepted only for new single-recipient text. Helper `0.1.6` now
+fully evidenced for new single-recipient text. Helper `0.1.6`
 implements replies and passed operator-run deployment/readiness checks on
 2026-12-01. The operator confirmed kiosk code updated/restarted; physical reply
 send failed with the original reported unavailable despite its presence.
-Candidate helper `0.1.7` fixes a reproduced main-queue lookup timeout and needs
-deployment. The kiosk now distinguishes missing lookup results, lookup timeouts,
+Helper `0.1.7` fixes the reproduced main-queue lookup timeout. After the update
+instructions, the operator reported replies working on 2026-12-01; detailed
+device/message evidence was not independently rechecked. The kiosk distinguishes
+missing lookup results, lookup timeouts,
 native lookup errors, and database-check errors without claiming deletion.
 Uncertain results retain their uncertainty warning for every error code.
+
+Attachment-enabled registration additionally supplies `prepare_outbound_media`,
+`outbound_confirmation_provider`, and `cancel_outbound_preparation`. The view
+holds only selected paths and recorder state in memory. A photo/video picker
+or explicit microphone RECORD action creates a draft; preview/listen and
+review do not upload or send. Background preparation hashes files and converts
+recorded WAV to Opus CAF, then exposes the one-shot confirmation through the
+provider. Only SEND starts upload/submission. The view cancels preparation and
+unconsumed confirmation and closes recording/preview on navigation; the service
+coordinator owns already confirmed submissions. Worker refreshes are queued to
+the Qt thread, and no dispatch QObject is created before a Qt application.
+Media limits are ten photos/videos, 512 MiB total, or one voice clip up to five
+minutes without caption/other attachments. Existing audio-file picking and
+shared dictation/touch-keyboard work were not requested.
 
 Each composer has an in-memory draft ID. QML synchronizes fields after bindings
 settle only when that ID changes, pre-fills read-only reply recipients, and
@@ -162,7 +178,7 @@ mounted-source status is exposed.
 
 ## Verification ownership
 
-`tests/test_imessage_runtime.py` covers opt-in registration, resource-free
+`tests/test_imessage_runtime.py` and `tests/test_imessage_outbound_attachments.py` covers opt-in registration, resource-free
 metadata, failure isolation, listener lifecycle, durable feed updates,
 reaction badge folding/removal, control-absent degradation, stable scrolling,
 compact view structure, validated in-app attachment selection, and cleanup.
@@ -178,4 +194,4 @@ owns read-only count/delta semantics and failure behavior.
 `tests/test_imessage_outbound.py` owns command/state/client/confirmation and
 coordinator behavior; `tests/test_imessage_outbound_configuration.py` owns the
 private-safe feature switch. Outbound registration/UI failure isolation is
-also covered by `tests/test_imessage_runtime.py`.
+also covered by `tests/test_imessage_runtime.py` and `tests/test_imessage_outbound_attachments.py`.

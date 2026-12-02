@@ -161,8 +161,8 @@ relay, authentication, durable reservation, and duplicate prevention remain in
 the restricted service. A trusted installer-created identity marker bridges
 the Procursus-only numeric service identity into SpringBoard, and the fixed
 socket address uses the short `/var/jb` rootless path to remain within Darwin's
-Unix-socket limit. The last physically accepted package `0.1.5` permits only a
-new single-recipient text command. Installed `0.1.6` adds an
+Unix-socket limit. Package `0.1.5` passed full physical new-text acceptance.
+Current local helper `0.1.7` additionally supports an
 explicit reply against an existing chat/message, with read-only source checks,
 native thread resolution, and fail-closed handling of ambiguous parts. The
 public wire shape is unchanged. The helper returns a generated GUID, and the
@@ -176,12 +176,17 @@ submission, exact outgoing-GUID evidence, phone history, and recipient
 delivery. That authorization is consumed. The operator verified `0.1.6`
 deployment, content-free reply readiness, and relay running on 2026-12-01.
 The operator then reported a reply lookup failure despite the original being
-present. Local candidate `0.1.7` keeps the main queue free for the asynchronous
+present. Helper `0.1.7` keeps the main queue free for the asynchronous
 history callback: the socket worker alone waits, then resumes preparation on
 the main queue. It preserves exact database chat membership plus native
-GUID/sender/destination checks without a chat-cache prerequisite. Candidate
-deployment and physical reply acceptance remain pending. Media and reaction
-execution remain unfinished Stage 13 work.
+GUID/sender/destination checks without a chat-cache prerequisite. After the
+update procedure was supplied, the operator reported replies working. This
+records operator-reported behavior; no new device/version/GUID/thread/receipt
+audit was performed. Candidate `0.1.8` implements photo/video/recorded-voice execution with a
+path-free descriptor handoff, native private-cache copies, Apple-owned import,
+and exact message/attachment evidence. Its phone database migration admits
+audio while preserving the durable ledger; deployment/physical attachment
+acceptance remains open. Reactions remain unfinished Stage 13 work.
 
 See [progress](progress.md) for the later repository audit and the distinction
 between local verification and recorded device acceptance.

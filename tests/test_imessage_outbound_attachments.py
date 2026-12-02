@@ -1,0 +1,335 @@
+"""Invented outgoing attachments and microphone-recorder lifecycle coverage."""
+
+from dataclasses import replace
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, patch
+import wave
+
+from bmo.features.imessage_relay.outbound import (
+    OutboundClientError, OutboundCommandRecord, OutboundConfirmationError,
+    OutboundDestination, OutboundMediaCommand, OutboundMediaReference,
+    OutboundProtocolError, OutboundTextCoordinator, encode_submit_request,
+)
+from bmo.features.imessage_relay.outbound.attachments import PreparedAttachments
+from bmo.features.imessage_relay.outbound.media import OutboundMediaError
+from bmo.qt.views.imessage_relay import QtIMessageRelayView
+
+
+def record(state="sent", code=None):
+    return OutboundCommandRecord("attachment-command", "media", "{}", "0" * 64,
+        state, 1, "request-1", code, 1, 2)
+
+
+class AttachmentPreparationTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.photo = self.root / "Invented photo.png"
+        self.photo.write_bytes(b"invented PNG fixture bytes")
+        self.video = self.root / "Invented video.mp4"
+        self.video.write_bytes(b"invented MP4 fixture bytes")
+
+    def coordinator(self):
+        client = Mock()
+        client.submit.return_value = record()
+        coordinator = OutboundTextCoordinator(client,
+            identifier_factory=lambda: "attachment-command",
+            utc_now=lambda: datetime.fromisoformat("2026-09-12T12:34:56+00:00"))
+        self.addCleanup(coordinator.close)
+        return coordinator, client
+
+    def prepare(self, coordinator, **kwargs):
+        done = threading.Event()
+        self.assertTrue(coordinator.prepare_media(recipient_ids=("+15555550100",),
+            on_complete=done.set, **kwargs))
+        self.assertTrue(done.wait(4))
+        return coordinator.pending_confirmation()
+
+    def test_photo_video_prepare_locally_and_only_exact_confirmation_uploads_once(self):
+        coordinator, client = self.coordinator()
+        confirmation = self.prepare(coordinator, paths=(self.photo, self.video), text="Invented caption")
+        self.assertEqual(confirmation.media_names, (self.photo.name, self.video.name))
+        self.assertEqual(confirmation.text, "Invented caption")
+        client.submit.assert_not_called()
+        with self.assertRaisesRegex(OutboundConfirmationError, "mismatch"):
+            coordinator.confirm("wrong")
+        done = threading.Event()
+        self.assertTrue(coordinator.confirm(confirmation.confirmation_id, done.set))
+        self.assertTrue(done.wait(4))
+        command = client.submit.call_args.args[0]
+        self.assertEqual(tuple(item.media_category for item in command.media), ("photo", "video"))
+        self.assertEqual(command.media[0].sha256, hashlib.sha256(self.photo.read_bytes()).hexdigest())
+        self.assertEqual(set(client.submit.call_args.kwargs["media_sources"].values()), {self.photo, self.video})
+        with self.assertRaises(OutboundConfirmationError):
+            coordinator.confirm(confirmation.confirmation_id)
+        self.assertEqual(client.submit.call_count, 1)
+        self.assertTrue(self.photo.is_file())
+
+    def test_reply_media_preserves_exact_context(self):
+        coordinator, client = self.coordinator()
+        confirmation = self.prepare(coordinator, paths=(self.photo,),
+            chat_id="chat-invented-1", reply_to_message_id="message-invented-1")
+        self.assertTrue(confirmation.is_reply)
+        done = threading.Event()
+        coordinator.confirm(confirmation.confirmation_id, done.set)
+        self.assertTrue(done.wait(4))
+        self.assertEqual(client.submit.call_args.args[0].destination,
+            OutboundDestination(("+15555550100",), "chat-invented-1", "message-invented-1"))
+
+    def test_ready_confirmation_does_not_wait_for_preparation_notification_to_return(self):
+        coordinator, client = self.coordinator()
+        ready = threading.Event()
+        release_callback = threading.Event()
+        def notified():
+            ready.set()
+            release_callback.wait(2)
+        coordinator.prepare_media(recipient_ids=("+15555550100",), paths=(self.photo,), on_complete=notified)
+        try:
+            self.assertTrue(ready.wait(2))
+            pending = coordinator.pending_confirmation()
+            finished = threading.Event()
+            self.assertTrue(coordinator.confirm(pending.confirmation_id, finished.set))
+            self.assertTrue(finished.wait(2))
+            client.submit.assert_called_once()
+        finally:
+            release_callback.set()
+
+    def test_cancel_preserves_selected_files_and_performs_no_upload(self):
+        coordinator, client = self.coordinator()
+        confirmation = self.prepare(coordinator, paths=(self.photo,))
+        coordinator.cancel(confirmation.confirmation_id)
+        self.assertIsNone(coordinator.pending_confirmation())
+        self.assertTrue(self.photo.is_file())
+        client.submit.assert_not_called()
+
+    def test_closing_during_preparation_cancels_a_confirmation_not_yet_read_by_view(self):
+        coordinator, client = self.coordinator()
+        self.prepare(coordinator, paths=(self.photo,))
+        coordinator.cancel_preparation()
+        self.assertIsNone(coordinator.pending_confirmation())
+        self.assertEqual(coordinator.status().state, "idle")
+        coordinator.prepare_text(recipient_ids=("+15555550100",), text="Invented new draft")
+        client.submit.assert_not_called()
+
+    def test_symlink_directory_empty_and_unsupported_files_fail_before_network(self):
+        link = self.root / "linked.png"
+        link.symlink_to(self.photo)
+        empty = self.root / "empty.png"
+        empty.touch()
+        directory = self.root / "folder.mp4"
+        directory.mkdir()
+        unsupported = self.root / "document.txt"
+        unsupported.write_text("invented")
+        fifo = self.root / "pipe.png"
+        os.mkfifo(fifo)
+        for path in (link, empty, directory, unsupported, fifo):
+            with self.subTest(path=path.name):
+                coordinator, client = self.coordinator()
+                self.assertIsNone(self.prepare(coordinator, paths=(path,)))
+                self.assertEqual(coordinator.status().state, "failed")
+                client.submit.assert_not_called()
+
+    def test_total_size_bound_rejects_before_hashing_large_video(self):
+        with self.video.open("wb") as stream:
+            stream.truncate(512 * 1024 * 1024 + 1)
+        prepared = PreparedAttachments()
+        self.addCleanup(prepared.close)
+        with self.assertRaisesRegex(OutboundMediaError, "outbound_media_too_large"):
+            prepared.prepare((self.video,), None, threading.Event())
+
+    def test_lost_media_response_is_resolved_by_status_without_resubmission(self):
+        coordinator, client = self.coordinator()
+        confirmation = self.prepare(coordinator, paths=(self.photo,))
+        client.submit.side_effect = OutboundClientError("phone_unreachable", uncertain=True)
+        client.status.side_effect = [record("executing"), record("sent")]
+        done = threading.Event()
+        coordinator.confirm(confirmation.confirmation_id, done.set)
+        self.assertTrue(done.wait(4))
+        self.assertEqual(coordinator.status().state, "sent")
+        self.assertEqual(client.submit.call_count, 1)
+        self.assertEqual(client.status.call_count, 2)
+
+    def test_terminal_phone_uncertainty_stops_status_resolution_without_retry(self):
+        coordinator, client = self.coordinator()
+        confirmation = self.prepare(coordinator, paths=(self.photo,))
+        client.submit.side_effect = OutboundClientError("phone_unreachable", uncertain=True)
+        client.status.return_value = record("uncertain", "apple_media_evidence_empty")
+        done = threading.Event()
+        coordinator.confirm(confirmation.confirmation_id, done.set)
+        self.assertTrue(done.wait(4))
+        self.assertEqual(coordinator.status().state, "uncertain")
+        self.assertEqual(client.submit.call_count, 1)
+        self.assertEqual(client.status.call_count, 1)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "project ffmpeg encoder required")
+    def test_recorded_wave_converts_to_private_opus_caf_and_cleans_only_generated_file(self):
+        source = self.root / "Voice message.wav"
+        with wave.open(str(source), "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(24000)
+            stream.writeframes(b"\x00\x00" * 2400)
+        prepared = PreparedAttachments()
+        self.addCleanup(prepared.close)
+        prepared.prepare((), source, threading.Event())
+        self.assertEqual(prepared.media[0].media_category, "audio")
+        target = next(iter(prepared.sources.values()))
+        data = target.read_bytes()
+        self.assertEqual((data[:4], data[28:32]), (b"caff", b"opus"))
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        prepared.close()
+        self.assertFalse(target.exists())
+        self.assertTrue(source.exists())
+
+    def test_cancelled_preparation_releases_worker_and_never_opens_confirmation(self):
+        coordinator, client = self.coordinator()
+        started = threading.Event()
+        def wait_cancel(prepared, paths, voice, cancelled):
+            started.set()
+            self.assertTrue(cancelled.wait(2))
+            raise OutboundMediaError("outbound_prepare_cancelled")
+        with patch.object(PreparedAttachments, "prepare", wait_cancel):
+            coordinator.prepare_media(recipient_ids=("+15555550100",), paths=(self.photo,))
+            self.assertTrue(started.wait(2))
+            coordinator.close()
+        self.assertFalse(coordinator._thread.is_alive())
+        client.submit.assert_not_called()
+
+    def test_audio_reference_uses_shared_canonical_wire_vector_and_matching_mime(self):
+        media = OutboundMediaReference("voice-1", "Voice.caf", "audio", "audio/x-caf", 3,
+            hashlib.sha256(b"abc").hexdigest())
+        command = OutboundMediaCommand("voice-command", "2026-09-12T12:34:56+00:00",
+            OutboundDestination(("+15555550100",)), (media,))
+        expected = b'{"command":{"command_id":"voice-command","created_at_utc":"2026-09-12T12:34:56+00:00","destination":{"chat_id":null,"recipient_ids":["+15555550100"],"reply_to_message_id":null},"kind":"media","media":[{"blob_id":"voice-1","expected_bytes":3,"media_category":"audio","mime_type":"audio/x-caf","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","transfer_name":"Voice.caf"}],"schema_version":1,"text":null},"protocol_version":1,"request_id":"request-1"}'
+        self.assertEqual(encode_submit_request(request_id="request-1", command=command), expected)
+        with self.assertRaises(OutboundProtocolError):
+            replace(media, mime_type="image/png")
+
+
+class AttachmentViewTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.photo = Path(self.directory.name) / "invented.png"
+        self.photo.write_bytes(b"invented photo bytes")
+        self.prepare = Mock(return_value=True)
+        self.recorder = Mock(state="recording", duration_ms=0, path=Path(self.directory.name) / "voice.wav")
+        self.view = QtIMessageRelayView(Mock(), status_provider=lambda: Mock(
+            last_reconciliation=None, service_state="available"),
+            reconcile_recent=Mock(), reconcile_month=Mock(), on_close=Mock(),
+            prepare_outbound_text=Mock(), prepare_outbound_media=self.prepare,
+            confirm_outbound=Mock(), cancel_outbound=Mock(),
+            outbound_status_provider=lambda: Mock(state="idle", error_code=None),
+            voice_recorder_factory=lambda callback: self.recorder)
+        self.addCleanup(self.view.close)
+        self.view.handle_action("relay_new_message", "")
+
+    def test_file_selection_and_preview_do_not_prepare_or_send(self):
+        self.view.handle_action("relay_choose_attachments", json.dumps([self.photo.as_uri()]))
+        self.assertEqual(self.view.payload()["draftAttachments"][0]["media_category"], "photo")
+        self.view.handle_action("relay_preview_outbound", "0")
+        self.assertEqual(self.view.payload()["selectedAttachment"]["mediaCategory"], "photo")
+        self.prepare.assert_not_called()
+
+        self.view.confirm_outbound.assert_not_called()
+
+    def test_network_urls_and_unknown_files_are_rejected(self):
+        for value in (["https://example.invalid/invented.png"], [(self.photo.parent / "private.db").as_uri()]):
+            self.view.handle_action("relay_choose_attachments", json.dumps(value))
+            self.assertFalse(self.view.payload()["draftAttachments"])
+            self.assertTrue(self.view.payload()["error"])
+
+    def test_adapter_without_qt_application_does_not_construct_dispatch_qobject(self):
+        with patch("bmo.qt.views.imessage_relay.QCoreApplication.instance", return_value=None), \
+             patch("bmo.qt.views.imessage_relay._RelayRefresh") as dispatcher:
+            view = QtIMessageRelayView(Mock(), status_provider=Mock(),
+                reconcile_recent=Mock(), reconcile_month=Mock(), on_close=Mock())
+            self.addCleanup(view.close)
+            self.assertIsNone(view._refresh_relay)
+            dispatcher.assert_not_called()
+
+    def test_record_stop_preview_review_and_close_use_only_recorder_owned_path(self):
+        self.view.handle_action("relay_record_voice", "")
+        self.recorder.start.assert_called_once_with()
+        self.view.handle_action("relay_stop_voice", "")
+        self.recorder.stop.assert_called_once_with()
+        self.recorder.state = "ready"
+        self.recorder.duration_ms = 1200
+        self.assertEqual(self.view.payload()["draftAttachments"][0]["media_category"], "audio")
+        self.view.handle_action("relay_review_text", json.dumps({"recipient": "+15555550100", "text": ""}))
+        self.assertEqual(self.prepare.call_args.kwargs["voice_path"], self.recorder.path)
+        self.assertEqual(self.prepare.call_args.kwargs["paths"], ())
+        self.assertIsNone(self.prepare.call_args.kwargs["text"])
+        self.view.close()
+        self.recorder.close.assert_called_once_with()
+        self.view.confirm_outbound.assert_not_called()
+
+    def test_discard_and_view_close_stop_recorder_without_sending(self):
+        self.view.handle_action("relay_record_voice", "")
+        self.view.handle_action("relay_clear_attachments", "")
+        self.recorder.close.assert_called_once_with()
+        self.assertEqual(self.view.payload()["voiceState"], "idle")
+        self.prepare.assert_not_called()
+
+
+class VoiceRecorderLifecycleTests(unittest.TestCase):
+    def test_capture_is_explicit_bounded_and_releases_session_and_private_file(self):
+        from PySide6 import QtMultimedia
+        from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
+        capture = Mock()
+        microphone = Mock()
+        backend = Mock()
+        recorder_type = Mock(return_value=backend)
+        recorder_type.RecorderState.StoppedState = "stopped"
+        changed = Mock()
+        with patch.object(QtMultimedia.QMediaDevices, "defaultAudioInput", return_value=Mock(isNull=lambda: False)), \
+             patch.object(QtMultimedia, "QAudioInput", return_value=microphone), \
+             patch.object(QtMultimedia, "QMediaCaptureSession", return_value=capture), \
+             patch.object(QtMultimedia, "QMediaRecorder", recorder_type):
+            recorder = VoiceRecorder(changed)
+            backend.record.assert_not_called()
+            recorder.start()
+            backend.record.assert_called_once_with()
+            recorder.path.write_bytes(b"invented capture fixture")
+            recorder._duration_changed(300000)
+            backend.stop.assert_called_once_with()
+            recorder._state_changed("stopped")
+            recorder._duration_changed(300001)
+            self.assertEqual(recorder.state, "ready")
+            self.assertEqual(recorder.path.stat().st_mode & 0o777, 0o600)
+            path = recorder.path
+            recorder.close()
+            recorder.close()
+            self.assertFalse(path.exists())
+            capture.setRecorder.assert_called_with(None)
+            capture.setAudioInput.assert_called_with(None)
+            backend.deleteLater.assert_called_once_with()
+            microphone.deleteLater.assert_called_once_with()
+            capture.deleteLater.assert_called_once_with()
+
+    def test_missing_microphone_constructs_no_capture_resources(self):
+        from PySide6 import QtMultimedia
+        from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
+        with patch.object(QtMultimedia.QMediaDevices, "defaultAudioInput", return_value=Mock(isNull=lambda: True)), \
+             patch.object(QtMultimedia, "QMediaCaptureSession") as capture:
+            with self.assertRaisesRegex(RuntimeError, "microphone_unavailable"):
+                VoiceRecorder(Mock())
+            capture.assert_not_called()
+
+    def test_qml_attachment_controls_fit_and_route_only_explicit_actions(self):
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run([sys.executable, "-B", str(root / "tests/imessage_attachment_qml_probe.py")],
+            cwd=root, env=dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1"),
+            text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

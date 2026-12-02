@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
+import QtQuick.Dialogs
 
 Item {
     id: root
@@ -9,6 +10,16 @@ Item {
     required property var viewModel
     property var displayedMessages: []
     property string displayedMessagesJson: ""
+
+    FileDialog {
+        id: attachmentDialog
+        objectName: "relayAttachmentDialog"
+        title: "Choose photos or videos"
+        fileMode: FileDialog.OpenFiles
+        options: FileDialog.ReadOnly | FileDialog.DontResolveSymlinks | FileDialog.DontUseNativeDialog
+        nameFilters: ["Photos and videos (*.jpg *.jpeg *.png *.gif *.heic *.heif *.mp4 *.mov *.m4v)"]
+        onAccepted: root.send("relay_choose_attachments", JSON.stringify(selectedFiles.map(file => file.toString())))
+    }
 
     function reactionIcon(kind) {
         const icons = {
@@ -427,8 +438,8 @@ Item {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 18
-            spacing: 10
+            anchors.margins: 12
+            spacing: 6
 
             Label {
                 Layout.fillWidth: true
@@ -464,9 +475,71 @@ Item {
                 objectName: "relayMessageField"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                placeholderText: "Type a message"
+                placeholderText: viewModel.voiceState === "idle" ? "Type a message"
+                                 : "Voice message — use DISCARD to return to text"
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
+                enabled: viewModel.mediaPreparing !== true && viewModel.voiceState === "idle"
+                Layout.minimumHeight: 40
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: viewModel.attachmentsAvailable === true
+                enabled: viewModel.mediaPreparing !== true
+
+                Button {
+                    objectName: "relayAttachButton"
+                    text: "PHOTO / VIDEO"
+                    enabled: viewModel.voiceState === "idle"
+                    onClicked: attachmentDialog.open()
+                }
+                Button {
+                    objectName: "relayRecordVoiceButton"
+                    text: viewModel.voiceState === "recording" ? "STOP RECORDING"
+                          : (viewModel.voiceState === "ready" ? "RE-RECORD" : "RECORD VOICE")
+                    enabled: viewModel.voiceState !== "stopping"
+                             && ((viewModel.draftAttachments || []).length === 0 || viewModel.voiceState !== "idle")
+                    onClicked: {
+                        if (viewModel.voiceState !== "recording")
+                            messageField.text = ""
+                        root.send(viewModel.voiceState === "recording" ? "relay_stop_voice" : "relay_record_voice")
+                    }
+                }
+                Button {
+                    objectName: "relayDiscardAttachmentsButton"
+                    text: "DISCARD"
+                    visible: (viewModel.draftAttachments || []).length > 0 || viewModel.voiceState !== "idle"
+                    onClicked: root.send("relay_clear_attachments")
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: viewModel.voiceState === "recording" || viewModel.voiceState === "stopping" || viewModel.voiceState === "error"
+                text: viewModel.voiceState === "error" ? "Recording failed. Try recording again."
+                      : "Recording: " + (viewModel.voiceDurationSeconds || 0) + " seconds (maximum 5 minutes)"
+                color: viewModel.voiceState === "error" ? "#a52a41" : "#31586d"
+                font.pixelSize: 12
+            }
+
+            ListView {
+                objectName: "relayDraftAttachments"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 58
+                orientation: ListView.Horizontal
+                spacing: 6
+                clip: true
+                visible: (viewModel.draftAttachments || []).length > 0
+                model: viewModel.draftAttachments || []
+                delegate: Button {
+                    required property var modelData
+                    required property int index
+                    width: 170
+                    height: 54
+                    text: (modelData.media_category === "audio" ? "LISTEN: " : "PREVIEW: ") + modelData.label
+                    onClicked: root.send("relay_preview_outbound", String(index))
+                }
             }
 
             RowLayout {
@@ -482,6 +555,7 @@ Item {
                 Button {
                     objectName: "relayReviewMessageButton"
                     text: "REVIEW"
+                    enabled: viewModel.mediaPreparing !== true && viewModel.voiceState !== "recording" && viewModel.voiceState !== "stopping"
                     onClicked: root.send(
                         "relay_review_text",
                         JSON.stringify({
@@ -546,14 +620,43 @@ Item {
                 radius: 10
                 color: "#eef8ff"
 
-                Label {
+                ScrollView {
                     anchors.fill: parent
                     anchors.margins: 14
-                    text: confirmationPanel.confirmation.text || ""
-                    color: "#102a5e"
-                    font.pixelSize: 17
-                    wrapMode: Text.Wrap
-                    verticalAlignment: Text.AlignTop
+                    clip: true
+                    TextArea {
+                        objectName: "relayConfirmationText"
+                        text: ((confirmationPanel.confirmation.media_names || []).length > 0
+                                 ? "Attachments:\n" + confirmationPanel.confirmation.media_names.join("\n") + "\n\n" : "")
+                              + (confirmationPanel.confirmation.text || "")
+                        color: "#102a5e"
+                        font.pixelSize: 17
+                        wrapMode: TextEdit.Wrap
+                        readOnly: true
+                        selectByMouse: true
+                        background: Item {}
+                    }
+                }
+            }
+
+            ListView {
+                objectName: "relayConfirmationAttachments"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 44
+                visible: (confirmationPanel.confirmation.media_names || []).length > 0
+                orientation: ListView.Horizontal
+                spacing: 8
+                clip: true
+                model: viewModel.draftAttachments || []
+                delegate: Button {
+                    required property var modelData
+                    required property int index
+                    width: 200
+                    height: 42
+                    text: "PREVIEW " + (index + 1) + ": " + modelData.label
+                    palette.buttonText: "white"
+                    background: Rectangle { color: "#24517b"; radius: 6 }
+                    onClicked: root.send("relay_preview_outbound", String(index))
                 }
             }
 
@@ -570,6 +673,10 @@ Item {
 
                 Button {
                     text: "CANCEL"
+                    Layout.minimumWidth: 108
+                    Layout.preferredHeight: 44
+                    palette.buttonText: "#102a5e"
+                    background: Rectangle { color: "#e8f8fb"; radius: 6 }
                     onClicked: root.send(
                         "relay_cancel_outbound",
                         confirmationPanel.confirmation.confirmation_id
@@ -581,6 +688,11 @@ Item {
                 Button {
                     objectName: "relayConfirmSendButton"
                     text: "SEND"
+                    Layout.minimumWidth: 108
+                    Layout.preferredHeight: 44
+                    font.bold: true
+                    palette.buttonText: "#102a5e"
+                    background: Rectangle { color: "#5bc9c2"; radius: 6 }
                     onClicked: root.send(
                         "relay_confirm_outbound",
                         confirmationPanel.confirmation.confirmation_id
@@ -599,7 +711,7 @@ Item {
         color: "#102a5e"
         visible: viewModel.selectedAttachment !== null
                  && viewModel.selectedAttachment !== undefined
-        z: 3
+        z: 6
 
         property var selected: viewModel.selectedAttachment || {}
         property string mediaCategory: selected.mediaCategory || ""
@@ -618,6 +730,14 @@ Item {
                 : ""
             fillMode: Image.PreserveAspectFit
             asynchronous: true
+        }
+
+        Label {
+            anchors.centerIn: parent
+            visible: mediaViewer.mediaCategory === "photo" && photoViewer.status === Image.Error
+            text: "Photo preview is unavailable on this device."
+            color: "white"
+            font.pixelSize: 15
         }
 
         VideoOutput {
@@ -683,7 +803,8 @@ Item {
             spacing: 8
 
             Button {
-                text: "BACK TO MESSAGES"
+                text: viewModel.composer ? "BACK TO DRAFT"
+                      : (viewModel.outboundConfirmation ? "BACK TO REVIEW" : "BACK TO MESSAGES")
                 onClicked: root.send("relay_close_attachment")
             }
 

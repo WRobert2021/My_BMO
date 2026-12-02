@@ -52,8 +52,8 @@ Media commands contain optional nonblank `text` and 1–10 unique media
 references. Each reference contains:
 
 - `blob_id` and a leaf-only `transfer_name`;
-- `media_category`, currently `photo` or `video`;
-- a matching `image/*` or `video/*` MIME type;
+- `media_category`: `photo`, `video`, or `audio`;
+- a matching `image/*`, `video/*`, or `audio/*` MIME type;
 - `expected_bytes`, from 1 byte through 2 GiB; and
 - a lowercase SHA-256 digest.
 
@@ -65,6 +65,14 @@ opaque upload ID plus its next durable offset and `ready` or `complete`.
 Chunk ACKs return the exact next durable offset and `partial` or `complete`.
 The final phone chunk must pass the declared whole-file digest before becoming
 complete. Repeating a session resumes from its durable offset.
+
+The operator expanded Stage 13 to recorded voice on 2026-12-01. Candidate
+`0.1.8` production execution is bounded to one recipient and 512 MiB total.
+The kiosk chooses up to ten photos/videos, or records one standalone voice
+clip up to five minutes. Voice uses `audio/x-caf` Opus with no caption or mixed
+attachments. Existing audio-file selection was not requested. The canonical
+reference limit remains 2 GiB; production preparation/staging can reject a
+reference or aggregate above its smaller capacity before any Apple call.
 
 Reaction commands contain `target_message_id`, `target_part` from 0 through
 10,000, `reaction_kind`, and `operation`. Supported kinds are `heart`,
@@ -126,6 +134,22 @@ opens the outbox, contacts the phone, or invokes a send. Draft content is not
 persisted by this boundary. The Qt coordinator calls the authenticated client
 only with the command returned by a successful confirmation.
 
+`OutboundTextCoordinator` retains its existing name/text API and adds:
+
+- `prepare_media(*, recipient_ids, paths=(), voice_path=None, text=None,
+  chat_id=None, reply_to_message_id=None, on_complete=None) -> bool`: starts
+  cancellable local preparation, never an upload or send;
+- `pending_confirmation() -> OutboundConfirmation | None`: reads the completed
+  gate and cleans expired generated files; and
+- `cancel_preparation()`: cancels work and a completed-but-not-yet-presented
+  media confirmation without affecting a submitted command.
+
+`OutboundCommandClient.submit` also accepts optional `cancelled`, a shutdown
+event checked during media hashing/upload and before command submission.
+Source mappings are transient and generated voice files are released after
+cancel/completion. A lost/slow media command result may trigger bounded
+authenticated status reads, never a second submission.
+
 ## Current availability
 
 The canonical model, kiosk outbox, authenticated kiosk client, bounded
@@ -133,10 +157,11 @@ resumable media uploader, one-shot in-memory confirmation gate, and matching
 phone endpoints are implemented and tested with invented data. Incoming feed
 items retain the stable message, chat, and participant identifiers needed to
 prepare an explicit reply or reaction. Enabled plugin registration wires the
-text client into the UI only when `outbound_enabled` is true. A local
+text/media client into the UI only when `outbound_enabled` is true. A local
 SpringBoard-injected helper and strict `pi-bmo` Unix-socket client now implement
-the selected single-recipient text boundary, including exact outgoing-GUID
-evidence. The executor is connected only to an exact opt-in launcher tuple. The
+single-recipient text/reply sending and the locally verified attachment
+candidate, including exact outgoing-GUID evidence. The executor is connected
+only to an exact opt-in launcher tuple. The
 tracked production launchd/sudoers definitions select it. At the last recorded
 physical acceptance on 2026-10-02, native package `0.1.5` and those definitions
 were installed; the strengthened content-free SpringBoard preflight returned
@@ -145,17 +170,20 @@ performed no send. The production phone relay was then verified running. The
 first separately authorized kiosk text subsequently completed with exact
 outgoing-GUID evidence, appeared in the phone's Messages history, and reached
 the recipient. Its one-shot authorization is consumed. Later messages and all
-reply, media, and reaction physical execution remain separately gated.
+media and reaction physical execution remain separately gated. The operator
+later reported replies working after the `0.1.7` update procedure.
 
 ## Local explicit-reply bridge extension
 
 Package `0.1.6` adds reply execution and was operator-verified installed with
 content-free preflight `ready` and relay running on 2026-12-01. Physical send
-acceptance still covers the earlier `0.1.5` new text only. HTTP command schema
+acceptance initially covered the earlier `0.1.5` new text only. HTTP command schema
 and authentication are unchanged.
 The subsequent operator-reported reply failed with `apple_reply_target_unavailable`
-despite the original remaining visible. Candidate `0.1.7` corrects a reproduced
-main-queue history-lookup timeout and has not been deployed/physically accepted.
+despite the original remaining visible. Helper `0.1.7` corrects the reproduced
+main-queue history-lookup timeout. After the update procedure was supplied,
+the operator reported replies working on 2026-12-01; exact device/version and
+per-message evidence were not independently rechecked.
 The Python executor validates the exact incoming message/chat/sole recipient
 through one read-only Apple transaction before contacting native code.
 
@@ -174,7 +202,7 @@ uncertain with no automatic execution retry. Native responses retain the
 existing exact five fields: `protocol_version`, `state`, `command_id`, `guid`,
 and `error_code`.
 
-Candidate `0.1.7` starts asynchronous history loading on the main queue and
+Helper `0.1.7` starts asynchronous history loading on the main queue and
 waits at most two seconds on the socket worker, leaving the main queue free
 for completion. A late or duplicate callback cannot trigger a send. It checks
 the exact loaded GUID/sender/direction/type and existing native destination;
@@ -192,4 +220,40 @@ does not interpret them as proof of deletion. After entry into `sendMessage:`,
 existing exception/transport/evidence uncertainty rules still apply.
 
 See [progress](../progress.md) for local checks, operator-provided deployment
-evidence, retained rollback artifacts, and the pending physical reply gate.
+evidence, operator-reported working replies, artifact cleanup, and the remaining
+photo/video/recorded-voice/reaction gates.
+
+## Candidate attachment bridge and phone state upgrade
+
+Package `0.1.8` adds content-free `preflight_media` and a strict `send_media`
+action. The latter contains exactly `protocol_version`, `action`, `command_id`,
+`recipient`, `text`, `chat_id`, `reply_to_message_id`, and the ordered public
+`media` metadata. One read-only Unix descriptor accompanies each item through
+`SCM_RIGHTS`; no kiosk or phone staging path appears in JSON.
+
+The peer-checked native helper validates metadata, descriptor type/owner/mode,
+size, hash, count, total bound, and standalone Opus CAF shape. It copies only
+into its mobile-owned private cache and calls Apple's persistence API to import
+the file. Project code never directly writes Apple's attachment/database
+paths. Imported bytes must match before registration and the sole send call.
+An import exceeding the 45-second preparation deadline cannot later send.
+
+Submitted media responses contain the usual five native fields plus
+`attachment_guids`, a unique exact-length list. Failures, uncertainties, and
+preflight keep the existing five-field shape. `sent` additionally requires
+every exact GUID joined to the exact outgoing iMessage, nonempty attachment
+sizes, and no recorded Apple error, through `mode=ro`/`query_only` queries.
+Missing linked evidence or a malformed/lost result is terminal uncertain.
+
+Only the phone relay's own outbound database advances to schema 2. Its atomic
+schema-1 migration preserves command IDs/digests/states, upload IDs/offsets,
+and staged bytes while admitting `audio`. Staging reserves at most 512 MiB and
+64 uploads. A new session prunes uploads idle for 24 hours except executing
+work; expired queued commands fail and terminal command identities remain.
+Rollback retains the schema-2 reader/protocol and restores only the former
+executor/launcher and helper, never downgrading or resetting durable state.
+
+These paths pass local/invented checks and builds. Deployment, real Pi capture,
+native phone import, recipient playback/delivery, and physical media replies
+remain separate acceptance checks. The phone project's
+`native_sender/ATTACHMENTS.md` owns install, preflight, rollback, and cleanup.

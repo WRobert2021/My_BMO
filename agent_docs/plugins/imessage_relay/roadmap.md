@@ -19,7 +19,7 @@ completion never authorizes the next stage.
 | 10 | add optional failure-isolated runtime service/UI status and reconciliation controls | sending/daemon proposals remain separate scope |
 | 11 | consolidate plugin implementation under `bmo.features.imessage_relay` | layout/import changes only; full tests required before completion |
 | 12 | activate event-driven incremental phone-to-kiosk incoming delivery and kiosk presentation | no Messages writes, database mounting/copying, or outbound actions; credentials remain private |
-| 13 | plan and implement authenticated outbound text, photo/video, and reaction commands | begins only after Stage 12 incoming activation; separate sending authorization; never write Messages DB |
+| 13 | plan and implement authenticated outbound text, photo/video/recorded-voice, and reaction commands | begins only after Stage 12 incoming activation; separate sending authorization; never write Messages DB |
 | 14 | polish relay media, speech, contacts, and kiosk-local message retention controls | begins only after the main Stage 13 work is accepted; never deletes or modifies iPhone Messages data |
 
 ## Stage 5 acceptance shape
@@ -164,7 +164,7 @@ Stage 13 is accepted only when all scoped production Apple-execution paths pass:
 
 - new single-recipient iMessage text;
 - reply text bound to explicit recipient, chat, and source-message identity;
-- photo and video with verified bounded staging;
+- photo, video, and microphone-recorded voice messages with verified bounded staging;
 - standard reaction add and remove bound to the exact message part; and
 - duplicate, lost-response, restart, offline, failure-isolation, cleanup, and
   terminal-uncertainty behavior around every applicable path.
@@ -178,9 +178,11 @@ Protocol/state scaffolding or invented execution does not count as physical
 Apple-send acceptance. Each kind first requires complete invented/local tests,
 then reviewed deployment and content-free preflight, then a new authorization
 naming the exact physical action. Authorization for one command is consumed by
-that attempt and never authorizes a retry or another kind. Group messaging,
-outbound audio, and carrier delivery/read receipts are not required for Stage
-13. Stop before Stage 14 even when this matrix is complete.
+that attempt and never authorizes a retry or another kind. Group messaging
+and carrier delivery/read receipts are not required for Stage 13. The operator
+expanded Stage 13 on 2026-12-01 to include microphone-recorded voice messages;
+existing audio-file selection was not requested. Stop before Stage 14 even
+when this matrix is complete.
 
 ## Stage 14 polish gate
 

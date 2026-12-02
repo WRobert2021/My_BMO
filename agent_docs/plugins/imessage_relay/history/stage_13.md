@@ -69,3 +69,93 @@ physical message remain independently gated.
 Earlier intermediate test totals, failed experimental selectors, and manual
 shell transcripts were diagnostic checkpoints only and are intentionally not
 active continuation instructions.
+
+## Explicit reply chapter — 2026-12-01
+
+The following deployment/lookup notes were moved from active progress after
+the operator reported that replies were working. Their pending deployment,
+acceptance, and artifact-retention wording describes the earlier checkpoint.
+
+## Deployment checkpoint — operator verified 2026-12-01
+
+- Pre-install checks confirmed `pi-bmo` UID 1002/GID 1001 and helper `0.1.5`.
+  Both updated Python files were installed and the native package upgraded to
+  `0.1.6`; the operator reloaded SpringBoard afterward.
+- The updated `springboard-preflight` returned
+  `{"error_code":null,"state":"ready"}`. Relay start/status reported running,
+  and `dpkg-query` reported `0.1.6` after the reload.
+- The four uploaded copies and `/var/mobile/bmo-reply-0.1.6` staging directory
+  were removed successfully. Keep `/var/mobile/bmo-reply-backup-before-0.1.6`
+  and the Mac build directory until physical reply acceptance succeeds.
+- The operator confirmed the kiosk has the updated BMO code and was restarted.
+  A later reply attempt failed after a pause with “The original message is no
+  longer available on the phone.” The operator confirmed the messages remain
+  visible. This is a failed acceptance attempt, not proof of deletion or send
+  acceptance; no private message contents or IDs were inspected.
+
+## Reply lookup correction — local 2026-12-01
+
+- A Foundation/GCD reproduction extracted the actual `0.1.6` lookup function
+  and supplied an invented existing source through a main-queue callback.
+  The function timed out and returned missing before the callback could run.
+  Its enclosing main-queue block prevented that callback from executing; a
+  nested run loop did not fix queue re-entry. The operator's reported pause is
+  consistent with this defect; the exact live failing branch was not inspected.
+- Candidate `0.1.7` starts history loading on the main queue and waits only on
+  the socket worker. It returns successful lookup preparation to the main
+  queue once. Expired/duplicate callbacks are discarded and cannot send.
+- The exact read-only database source/chat/recipient check remains. Native
+  code validates the loaded GUID, sender, direction/type, existing chat, sole
+  recipient, account, and routing without requiring the independently loaded
+  message to occupy IMChat's cache. Missing/mismatched/ambiguous targets still
+  fail before sending; uncertainty and duplicate prevention are unchanged.
+- Database access/query failures, native lookup errors, and timeouts now have
+  separate content-free codes. Kiosk messages no longer claim deletion.
+- Only phone `springboard_outbound.py` and the new helper package need copying;
+  `launcher.py` is unchanged from the installed reply update. The phone project's
+  `native_sender/README.md` contains guarded Mac copy, phone backup/install,
+  preflight, staging cleanup, and rollback instructions. No device connection,
+  deployment, or send was performed by this local correction.
+
+### Operator-reported result
+
+After receiving the guarded `0.1.7` copy/install/preflight/cleanup procedure,
+the operator reported “replies are working.” This records working physical
+reply behavior as reported by the operator. No new terminal output, message
+content, exact GUID, thread, recipient receipt, or device version was
+independently inspected. Stage 13 media and reaction acceptance remains open.
+
+## Reply verification baseline before attachments
+
+### Local reply checks
+
+- On 2026-12-01, the existing kiosk-project `.venv` used CPython 3.13.12;
+  the Raspberry Pi deployment target remains Python 3.13.5.
+- Focused outbound/view checks: `44 passed, 19 subtests passed` using
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider tests/test_imessage_outbound.py tests/test_imessage_runtime.py::IMessageRuntimeViewTests`.
+- Complete BMO suite: `891 passed, 2 skipped, 10025 subtests passed` using
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` with loopback
+  access. Both optional local-snapshot tests skipped because their ignored
+  snapshots were unavailable. Test subprocesses used `PYTHONDONTWRITEBYTECODE=1`.
+- Complete phone suite: `122 tests` passed under its existing CPython 3.9.6
+  `.venv`, using `.venv/bin/python -B -m unittest discover -s tests -q`.
+  Coverage includes the shared canonical reply vector, authenticated durable
+  reservation, duplicates/conflicts, missing targets, lost response/restart,
+  exact outgoing evidence, 18 executable invented native context checks, and
+  13 native asynchronous lookup checks (main/worker/synchronous completion,
+  duplicates, missing source, exception, delayed callback, expiry before start,
+  and main-thread misuse). The focused phone run passed 28 tests before the
+  additional native-failure propagation test; the full run includes that test.
+- Package `0.1.7` built with Theos/`ldid` for `arm64` and `arm64e`; output is
+  `/tmp/be_more_reply_lookup_fix_20261201/packages/com.bmo.imessage-relay.sender_0.1.7_iphoneos-arm64.deb`.
+  Theos data, package output, and module cache were redirected under that task
+  directory. The previous `0.1.6` task build was removed after working replies
+  were reported; the `0.1.7` artifact remains. No runtime dependency
+  was added or upgraded. Full logs are `/tmp/be_more_reply_lookup_fix_bmo_pytest.log`,
+  `/tmp/be_more_reply_lookup_fix_phone_tests.log`, and
+  `/tmp/be_more_reply_lookup_fix_native_build.log`.
+- Composer and confirmation were rendered and inspected at the hosted view's
+  800x420 size with invented content. Real Pi touch/audio and physical phone
+  reply/thread behavior were not independently inspected by the agent. The
+  operator subsequently reported working replies on 2026-12-01. Local tests
+  and builds alone do not authorize deployment or sending.

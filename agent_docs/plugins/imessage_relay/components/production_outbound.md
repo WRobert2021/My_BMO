@@ -7,17 +7,17 @@ standard tapback commands. It reuses the dedicated `pi-bmo` phone service and
 private TLS/HMAC relationship but remains a separate command plane: outbound
 failure cannot stop incoming delivery or rewrite incoming receipt history.
 
-New single-recipient text is the only current production Apple-execution path.
-It passed end-to-end physical acceptance on 2026-10-02. Package `0.1.6`
-implements explicit single-recipient replies and passes invented/local tests.
-The operator verified deployment/preflight on 2026-12-01; physical reply send
-attempt failed with an unavailable-original error despite the original being
-visible. Local candidate `0.1.7` corrects a reproduced lookup scheduling bug;
-its deployment and physical acceptance remain pending. Groups, photo/video,
-and reaction shapes still fail before native sending.
+New single-recipient text passed end-to-end physical acceptance on 2026-10-02.
+After a `0.1.6` reply lookup failure, helper `0.1.7` corrected a reproduced
+scheduling defect. The operator reported replies working on 2026-12-01 after
+receiving the update procedure. Exact device/version/GUID/thread/receipt
+evidence was not independently rechecked. Candidate `0.1.8` implements photo,
+video, and microphone-recorded voice sending locally, including media replies.
+Its deployment and physical attachment acceptance remain pending. Groups and
+reactions still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
-Outbound audio, groups, carrier delivery receipts, and Stage 14 polish are
+Groups, carrier delivery receipts, and Stage 14 polish are
 outside the current scope.
 
 ## Ownership
@@ -29,7 +29,7 @@ Kiosk:
 - `outbound.client`: authenticated command/status transport;
 - `outbound.media`: verified resumable media upload;
 - `outbound.confirmation`: resource-free one-shot confirmation gate;
-- `outbound.coordinator`: confirmed background text submission; and
+- `outbound.coordinator`: confirmed background text/media submission; and
 - `tools.configure_outbound`: private-safe feature-gate update.
 
 Phone project:
@@ -41,7 +41,14 @@ Phone project:
   evidence plus read-only reply-target validation; and
 - `native_sender/`: SpringBoard-injected Apple-send boundary;
   `BMOReplyContext.h` owns testable existing-chat/source/thread selection and
-  `BMOReplyLookup.h` owns main-queue dispatch and bounded worker-side lookup.
+  `BMOReplyLookup.h` owns main-queue dispatch and bounded worker-side lookup;
+  `BMOAttachmentFiles.h` validates descriptors/copies/body attributes and
+  `BMOAttachmentSender.h` owns Apple import and media execution.
+
+Kiosk `outbound.attachments` owns cancellable metadata hashing and generated
+voice conversion; `outbound.voice` owns explicit Qt microphone capture. The
+existing coordinator now prepares and submits both text and media. No capture,
+conversion process, or worker starts during import or metadata registration.
 
 ## Command lifecycle
 
@@ -104,7 +111,7 @@ and `reply_to_message_id` to the existing text request fields.
 
 Native reply preparation looks up the existing chat by GUID, verifies its
 recipient and iMessage account/routing, and loads only the exact source GUID
-through `IMChatHistoryController`. Candidate `0.1.7` initiates loading on the
+through `IMChatHistoryController`. Helper `0.1.7` initiates loading on the
 main queue and waits at most two seconds on the socket worker. Its main queue
 remains free for completion; expired and duplicate callbacks are discarded and
 can never send. Successful lookup alone returns to the main queue for exact
@@ -126,15 +133,41 @@ code is project-owned; no upstream implementation or headers were copied.
 ## Media staging contract
 
 Media commands contain only bounded blob metadata: ID, leaf transfer name,
-photo/video category, MIME type, exact byte count, and SHA-256. They never send
+photo/video/audio category, MIME type, exact byte count, and SHA-256. They never send
 a kiosk filesystem path.
 
 The kiosk opens only a regular non-symlink source, verifies metadata, and sends
 authenticated chunks of at most 64 KiB. The phone stages bytes in private
 relay-owned storage, resumes only at its durable exact offset, rejects unsafe
 files, and verifies final size and digest before command execution. Terminal
-sent/failed commands clean their staged media. This transfer layer is tested;
-the SpringBoard helper does not yet execute media sends.
+sent/failed commands clean their staged media. Candidate `0.1.8` executes these
+attachments through a read-only descriptor handoff, preserving private
+`pi-bmo` staging permissions. The mobile-owned native cache is mode 0700,
+cleaned after each request/on startup/removal. Apple's persistence API imports
+the approved bytes; no project code writes Apple's storage directly.
+
+The kiosk selects up to ten supported photos/videos with optional caption or
+records one voice clip up to five minutes, without caption/mixed attachments.
+Record, stop, listen, discard, review, and SEND are explicit. WAV capture and
+Opus CAF conversion are private and temporary; the existing ffmpeg encoder is
+used. Hashing/conversion runs off the Qt thread and cancelled/expired drafts
+release generated files while preserving selected originals. Confirmed sends
+are service-owned. A bounded status-only poll can resolve slow native imports.
+
+The native helper accepts at most 512 MiB total, validates every descriptor and
+hash, verifies the imported copy, and builds exact transfer/part attributes.
+The 45-second preparation deadline is checked immediately before sending.
+Photo/video use regular attachment flags; standalone Opus CAF uses the native
+audio-message flag and is verified as such before the send call. New/reply
+context remains explicit. Exact outgoing GUID plus all nonempty linked
+attachment GUIDs and no recorded Apple error are required for `sent`.
+
+Phone relay-owned state migrates atomically from schema 1 to 2 for audio,
+preserving existing command identity/state and resumable upload bytes/offsets.
+Staging is bounded to 512 MiB reserved bytes/64 uploads. New sessions prune
+uploads idle for 24 hours, excluding executing work; expired queued commands
+fail without sending and terminal ledgers remain. These are relay-owned files
+and tables, not Apple's data. Rollback retains the new state/protocol reader.
 
 ## Reaction contract
 
@@ -172,8 +205,8 @@ The `pi-bmo` Python executor then queries Apple's database with SQLite URI
 loss, malformed native output, missing evidence, or an exception after entering
 the Apple call is terminal `uncertain`.
 
-The updated manual maintenance `springboard-preflight` checks both text and
-reply readiness without taking a target or content. Production executor
+The updated manual maintenance `springboard-preflight` checks text, reply, and
+media readiness without taking a target or content. Production executor
 startup checks text readiness independently, so an unavailable reply selector
 does not disable working new texts or incoming delivery.
 
@@ -239,10 +272,16 @@ Uploaded copies/staging were removed; rollback and Mac build artifacts remain
 until acceptance. A later reply attempt reported the original unavailable
 despite its presence on the phone. An invented native reproduction proved that
 `0.1.6`'s main-queue nested-run-loop wait can time out before a queued completion
-gets to run. Candidate `0.1.7` fixes that scheduling defect and removes the
+gets to run. Helper `0.1.7` fixes that scheduling defect and removes the
 chat-cache prerequisite while preserving exact database/native source binding.
-The phone Python diagnostic update and helper need deployment, followed by
-updated/restarted kiosk code and one explicitly confirmed physical reply with
-thread/recipient verification. Phone-project `native_sender/README.md` has the
-guarded copy/install/preflight/staging-cleanup procedure. Photo/video and
-reaction add/remove follow successful reply acceptance.
+After receiving the phone update procedure, the operator reported replies
+working. This records operator acceptance without independently inspecting
+device/version, message GUID/thread, or recipient receipt. Phone-project
+`native_sender/README.md` has the guarded update and post-reply cleanup
+procedures. Retired rollback artifacts are eligible for cleanup; retain the
+working `0.1.7` package for rollback. Candidate `0.1.8` now implements the
+operator-requested photo/video/recorded-voice paths and passes local tests and
+the native build. Phone-project `native_sender/ATTACHMENTS.md` owns the frozen
+update snapshot, guarded installation/preflight, schema-aware rollback, and
+cleanup. Real Pi microphone capture and each physical attachment path remain
+unverified. Reaction add/remove is the remaining implementation afterward.

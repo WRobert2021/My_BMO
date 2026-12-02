@@ -74,7 +74,7 @@ class OutboundDestination:
 
 @dataclass(frozen=True, slots=True)
 class OutboundMediaReference:
-    """Path-free metadata for one kiosk-to-phone staged photo or video."""
+    """Path-free metadata for one staged photo, video, or recorded voice message."""
 
     blob_id: str
     transfer_name: str
@@ -95,11 +95,11 @@ class OutboundMediaReference:
             or any(ord(character) < 32 for character in self.transfer_name)
         ):
             raise OutboundProtocolError("media transfer name is invalid")
-        if self.media_category not in {"photo", "video"}:
+        if self.media_category not in {"photo", "video", "audio"}:
             raise OutboundProtocolError("media category is unsupported")
         if not isinstance(self.mime_type, str) or not _MIME_TYPE.fullmatch(self.mime_type):
             raise OutboundProtocolError("media MIME type is invalid")
-        expected_prefix = "image/" if self.media_category == "photo" else "video/"
+        expected_prefix = {"photo": "image/", "video": "video/", "audio": "audio/"}[self.media_category]
         if not self.mime_type.startswith(expected_prefix):
             raise OutboundProtocolError("media MIME type does not match its category")
         if (

@@ -537,6 +537,9 @@ class IMessageRelayTool:
             outbound_callbacks = (
                 {
                     "prepare_outbound_text": outbound.prepare_text,
+                    "prepare_outbound_media": outbound.prepare_media,
+                    "outbound_confirmation_provider": outbound.pending_confirmation,
+                    "cancel_outbound_preparation": outbound.cancel_preparation,
                     "confirm_outbound": outbound.confirm,
                     "cancel_outbound": outbound.cancel,
                     "outbound_status_provider": outbound.status,

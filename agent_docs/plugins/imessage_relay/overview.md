@@ -5,7 +5,7 @@ plugin_type: feature/service
 entrypoint: bmo.features.imessage_relay (opt-in)
 status: experimental
 progress: progress.md
-tests: [tests/test_imessage_parser.py, tests/test_imessage_state.py, tests/test_imessage_receiver.py, tests/test_imessage_relay_e2e.py, tests/test_imessage_reconciliation.py, tests/test_imessage_attachments.py, tests/test_imessage_media_library.py, tests/test_imessage_live_validation.py, tests/test_imessage_live_delivery.py, tests/test_imessage_runtime.py, tests/test_imessage_phone_control.py, tests/test_imessage_notifications.py, tests/test_imessage_outbound.py, tests/test_imessage_outbound_configuration.py]
+tests: [tests/test_imessage_parser.py, tests/test_imessage_state.py, tests/test_imessage_receiver.py, tests/test_imessage_relay_e2e.py, tests/test_imessage_reconciliation.py, tests/test_imessage_attachments.py, tests/test_imessage_media_library.py, tests/test_imessage_live_validation.py, tests/test_imessage_live_delivery.py, tests/test_imessage_runtime.py, tests/test_imessage_phone_control.py, tests/test_imessage_notifications.py, tests/test_imessage_outbound.py, tests/test_imessage_outbound_attachments.py, tests/test_imessage_outbound_configuration.py]
 ---
 
 # Plugin: iMessage Relay
@@ -21,12 +21,13 @@ Stage 12 incoming delivery is complete. Stage 13 outbound is in progress. A
 new, single-recipient iMessage text has passed the complete production path,
 including kiosk confirmation, authenticated phone submission, exact outgoing
 GUID evidence, phone history, and recipient delivery. Explicit single-recipient
-replies are implemented/tested locally, deployed in helper `0.1.6`, and have
-passed operator-run content-free readiness checks. The first reported reply
-attempt failed to resolve an existing original. Local helper `0.1.7` corrects
-a reproduced main-queue lookup timeout; deployment and physical reply acceptance
-remain pending. Photo/video and reaction
-execution remain unfinished. Stage 14 is planned but not authorized.
+replies are implemented/tested locally. After receiving the `0.1.7` correction
+and update procedure, the operator reported replies working on 2026-12-01.
+The operator then authorized photo/video/audio sending and selected microphone
+recording for audio. Candidate `0.1.8` implements those attachment paths locally;
+deployment, real Pi microphone capture, native phone import, and physical
+attachment acceptance remain pending. Reactions remain unfinished. Stage 14 is
+planned but not authorized.
 
 ## Ownership
 
@@ -86,32 +87,46 @@ requests. It durably reserves each command ID and digest before Apple execution,
 rejects conflicts, converts interrupted execution to terminal `uncertain`, and
 never automatically retries an Apple call.
 
-The last physically accepted Apple path uses native package `0.1.5`, a rootless helper
-injected only into SpringBoard. It accepts a peer-credential-checked local
-request from `pi-bmo`, resolves a sendable iMessage account, and currently
-supports only a new single-recipient text. It constructs `NSAttributedString`,
+The Apple execution boundary is a rootless helper injected only into
+SpringBoard. New single-recipient text passed full physical acceptance with
+`0.1.5`; replies were later reported working after the `0.1.7` update procedure.
+It accepts a peer-credential-checked local request from `pi-bmo`, resolves a
+sendable iMessage account, and supports new and reply text. It constructs `NSAttributedString`,
 uses the validated destination as canonical, calls `sendMessage:` at most once,
 and returns the generated GUID. The Python relay reports `sent` only after a
 bounded read-only query finds that exact outgoing GUID.
 
-Installed package `0.1.6` additionally accepts an explicit reply with the exact chat
+Current local package `0.1.7` accepts an explicit reply with the exact chat
 and source-message GUID. Python validates that source read-only; native code
 resolves the existing chat and thread, rejects ambiguous parts and SMS/group
 routing, and preserves exact-GUID evidence and terminal uncertainty. The
 production new-text action is unchanged. Operator-reported deployment/preflight
-passed on 2026-12-01, followed by a reported lookup failure. Candidate `0.1.7`
+passed on 2026-12-01, followed by a reported lookup failure. Helper `0.1.7`
 starts exact-GUID history loading on the main queue, waits only on the socket
 worker, and discards late/duplicate callbacks. Database chat membership is
 validated by the Python caller; native validation checks the loaded GUID,
 sender, direction/type, existing chat, recipient, and routing without requiring
 a populated chat cache. Lookup/database failures have distinct content-free
-codes and kiosk wording. Candidate deployment and physical acceptance remain
-pending. Groups, media, and reactions remain rejected.
+codes and kiosk wording. The operator subsequently reported replies working;
+exact device/version/GUID/thread/receipt details were not independently audited.
+Candidate `0.1.8` adds a separate descriptor-based media action for photos,
+videos, and standalone recorded voice, including media replies. Groups and
+reactions remain rejected. See the outbound component/protocol docs for limits
+and the schema-2 phone-state upgrade.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
 Closing the view cancels its pending one-shot confirmation. Transport loss or a
 post-send state failure remains visibly `uncertain` in the coordinator.
+
+The composer selects up to ten photos/videos (512 MiB total) or records a
+standalone voice clip (five minutes), with explicit preview/listen, discard,
+review, and SEND. Media preparation runs in a cancellable worker; recording
+resources start only on RECORD. Voice capture/conversion is owned by
+`outbound/voice.py` and `outbound/attachments.py`; the existing ffmpeg dependency
+encodes Opus CAF. Generated private files are deleted on cancellation/completion
+and user-selected originals are preserved. Qt refresh dispatch is created only
+after a Qt application exists and delivers worker updates on its owning thread.
 
 ## Configuration and lifecycle
 
@@ -163,11 +178,14 @@ side may degrade without blocking BMO or unrelated plugins.
 ## Verification and continuation
 
 The 2026-12-01 local reply chapter passed the complete BMO and standalone phone
-suites, executable invented native-context tests, a fat native `0.1.6` build,
+suites, executable invented native-context/lookup tests, fat native builds through `0.1.8`,
 and an offscreen composer/confirmation inspection. Physical new-text acceptance
 remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
 phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
-and kiosk code updated/restarted; physical reply acceptance is pending.
+and kiosk code updated/restarted, then reported replies working after the
+`0.1.7` correction/update instructions. This is operator-reported acceptance;
+the new `0.1.8` attachment paths still need deployment/physical acceptance and
+reaction implementation remains open.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

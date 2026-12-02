@@ -10,6 +10,7 @@ from pathlib import Path
 import ssl
 import stat
 import time
+import threading
 from typing import Protocol
 from uuid import uuid4
 
@@ -75,6 +76,7 @@ class OutboundMediaUploader:
         self,
         command: OutboundMediaCommand,
         source_paths: Mapping[str, Path | str],
+        *, cancelled: threading.Event | None = None,
     ) -> None:
         if not isinstance(command, OutboundMediaCommand):
             raise TypeError("command must be an OutboundMediaCommand")
@@ -84,20 +86,23 @@ class OutboundMediaUploader:
         if set(source_paths) != expected_ids:
             raise OutboundMediaError("outbound_media_sources_invalid")
         for media in command.media:
-            self._stage_one(command.command_id, media, source_paths[media.blob_id])
+            if cancelled is not None and cancelled.is_set():
+                raise OutboundMediaError("outbound_upload_cancelled")
+            self._stage_one(command.command_id, media, source_paths[media.blob_id], cancelled)
 
     def _stage_one(
         self,
         command_id: str,
         media: OutboundMediaReference,
         source_path: Path | str,
+        cancelled: threading.Event | None = None,
     ) -> None:
         descriptor = _open_source(source_path)
         try:
             before = os.fstat(descriptor)
             if not stat.S_ISREG(before.st_mode) or before.st_size != media.expected_bytes:
                 raise OutboundMediaError("outbound_media_source_invalid")
-            digest = _digest_descriptor(descriptor)
+            digest = _digest_descriptor(descriptor, expected_bytes=media.expected_bytes, cancelled=cancelled)
             if digest != media.sha256:
                 raise OutboundMediaError("outbound_media_digest_mismatch")
 
@@ -136,6 +141,8 @@ class OutboundMediaUploader:
             os.lseek(descriptor, session.next_offset, os.SEEK_SET)
             offset = session.next_offset
             while offset < media.expected_bytes:
+                if cancelled is not None and cancelled.is_set():
+                    raise OutboundMediaError("outbound_upload_cancelled")
                 length = min(
                     MAX_OUTBOUND_MEDIA_CHUNK_BYTES,
                     media.expected_bytes - offset,
@@ -233,6 +240,8 @@ def _open_source(value: Path | str) -> int:
     if path.is_symlink():
         raise OutboundMediaError("outbound_media_source_invalid")
     flags = os.O_RDONLY
+    if hasattr(os, "O_NONBLOCK"):
+        flags |= os.O_NONBLOCK
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     try:
@@ -241,14 +250,19 @@ def _open_source(value: Path | str) -> int:
         raise OutboundMediaError("outbound_media_source_unavailable") from exc
 
 
-def _digest_descriptor(descriptor: int) -> str:
+def _digest_descriptor(descriptor: int, *, expected_bytes: int | None = None,
+                       cancelled: threading.Event | None = None) -> str:
     digest = hashlib.sha256()
     os.lseek(descriptor, 0, os.SEEK_SET)
-    while True:
-        chunk = os.read(descriptor, MAX_OUTBOUND_MEDIA_CHUNK_BYTES)
+    remaining = os.fstat(descriptor).st_size if expected_bytes is None else expected_bytes
+    while remaining > 0:
+        if cancelled is not None and cancelled.is_set():
+            raise OutboundMediaError("outbound_upload_cancelled")
+        chunk = os.read(descriptor, min(remaining, MAX_OUTBOUND_MEDIA_CHUNK_BYTES))
         if not chunk:
-            break
+            raise OutboundMediaError("outbound_media_source_changed")
         digest.update(chunk)
+        remaining -= len(chunk)
     return digest.hexdigest()
 
 

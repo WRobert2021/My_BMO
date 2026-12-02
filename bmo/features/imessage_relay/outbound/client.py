@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import http.client
 import ssl
 import time
+import threading
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
 from urllib.parse import urlsplit
@@ -179,6 +180,7 @@ class OutboundCommandClient:
         command: OutboundCommand,
         *,
         media_sources: Mapping[str, Path | str] | None = None,
+        cancelled: threading.Event | None = None,
     ) -> OutboundCommandRecord:
         self._require_open()
         record = self._store.enqueue(command)
@@ -190,11 +192,14 @@ class OutboundCommandClient:
             if media_sources is None:
                 raise OutboundClientError("outbound_media_sources_required")
             try:
-                self._media_uploader.stage(command, media_sources)
+                self._media_uploader.stage(command, media_sources, cancelled=cancelled)
             except OutboundMediaError as exc:
                 raise OutboundClientError(exc.code) from exc
         elif media_sources is not None:
             raise OutboundClientError("outbound_media_sources_unexpected")
+        if cancelled is not None and cancelled.is_set():
+            raise OutboundClientError("outbound_upload_cancelled")
+        self._require_open()
         request_id = self._identifier_factory()
         body = encode_submit_request(request_id=request_id, command=command)
         headers = self._headers(path=OUTBOUND_COMMAND_PATH, body=body)
