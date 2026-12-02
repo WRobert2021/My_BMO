@@ -32,10 +32,12 @@ the phone's Messages database during normal operation.
 Stage 13 outbound remains experimental. New single-recipient iMessage text has
 passed the complete kiosk-confirmation-to-recipient path through the
 SpringBoard helper. After the `0.1.7` lookup correction/update procedure, the
-operator reported replies working on 2026-12-01. Candidate `0.1.8` now implements
+operator reported replies working on 2026-12-01. Candidate `0.1.9` implements
 photo/video selection and microphone-recorded voice sending, with previews and
-confirmation. Local tests/builds pass; deployment and physical media acceptance
-remain pending. Reaction add/remove remains unfinished.
+confirmation. It corrects original-file import/path normalization after the
+initial new-photo attempt failed before sending. Local tests/builds pass;
+correction deployment and physical media acceptance remain pending. Reaction
+add/remove remains unfinished.
 
 Safety boundaries:
 

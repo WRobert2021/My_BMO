@@ -235,6 +235,21 @@ class AttachmentViewTests(unittest.TestCase):
         self.addCleanup(self.view.close)
         self.view.handle_action("relay_new_message", "")
 
+    def test_phone_import_failure_stages_are_visible_without_sending_again(self):
+        messages = set()
+        for code in ("apple_media_transfer_unavailable", "apple_media_type_unavailable",
+                     "apple_media_import_missing", "apple_media_import_outside_store",
+                     "apple_media_import_unreadable", "apple_media_import_changed",
+                     "apple_media_registration_failed"):
+            with self.subTest(code=code):
+                self.view.outbound_status_provider = lambda: record("failed", code)
+                payload = self.view.payload()
+                self.assertEqual(payload["outboundState"], "failed")
+                self.assertIn("Nothing was sent.", payload["outboundMessage"])
+                messages.add(payload["outboundMessage"])
+                self.view.confirm_outbound.assert_not_called()
+        self.assertEqual(len(messages), 7)
+
     def test_file_selection_and_preview_do_not_prepare_or_send(self):
         self.view.handle_action("relay_choose_attachments", json.dumps([self.photo.as_uri()]))
         self.assertEqual(self.view.payload()["draftAttachments"][0]["media_category"], "photo")

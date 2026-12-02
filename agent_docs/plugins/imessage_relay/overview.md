@@ -24,9 +24,11 @@ GUID evidence, phone history, and recipient delivery. Explicit single-recipient
 replies are implemented/tested locally. After receiving the `0.1.7` correction
 and update procedure, the operator reported replies working on 2026-12-01.
 The operator then authorized photo/video/audio sending and selected microphone
-recording for audio. Candidate `0.1.8` implements those attachment paths locally;
-deployment, real Pi microphone capture, native phone import, and physical
-attachment acceptance remain pending. Reactions remain unfinished. Stage 14 is
+recording for audio. The initial `0.1.8` photo attempt failed before sending.
+Candidate `0.1.9` corrects original-file import selection/path normalization
+and distinguishes import failure stages. Its deployment, real Pi microphone
+capture, native phone import, and physical attachment acceptance remain pending.
+Reactions remain unfinished. Stage 14 is
 planned but not authorized.
 
 ## Ownership
@@ -113,6 +115,10 @@ Candidate `0.1.8` adds a separate descriptor-based media action for photos,
 videos, and standalone recorded voice, including media replies. Groups and
 reactions remain rejected. See the outbound component/protocol docs for limits
 and the schema-2 phone-state upgrade.
+After the operator reported a new-photo import failure, `0.1.9` corrects native
+original-file selection and normalizes both sides of the store containment
+check. Seven content-free pre-send error codes identify the failed stage;
+the public protocol and phone Python/state readers are unchanged.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -184,7 +190,7 @@ remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
 phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
 and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
-the new `0.1.8` attachment paths still need deployment/physical acceptance and
+the `0.1.9` attachment correction still needs deployment/physical acceptance and
 reaction implementation remains open.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 

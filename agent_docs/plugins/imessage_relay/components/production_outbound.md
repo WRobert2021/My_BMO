@@ -13,7 +13,10 @@ scheduling defect. The operator reported replies working on 2026-12-01 after
 receiving the update procedure. Exact device/version/GUID/thread/receipt
 evidence was not independently rechecked. Candidate `0.1.8` implements photo,
 video, and microphone-recorded voice sending locally, including media replies.
-Its deployment and physical attachment acceptance remain pending. Groups and
+After the operator reported a new-photo import failure, `0.1.9` corrects
+original-file import selection and store-path alias normalization. The exact
+live import sub-step was hidden by the old generic code; correction deployment
+and physical attachment acceptance remain pending. Groups and
 reactions still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
@@ -157,6 +160,13 @@ are service-owned. A bounded status-only poll can resolve slow native imports.
 The native helper accepts at most 512 MiB total, validates every descriptor and
 hash, verifies the imported copy, and builds exact transfer/part attributes.
 The 45-second preparation deadline is checked immediately before sending.
+Helper `0.1.9` imports the approved local file with `highQuality:NO`, since no
+separate high-quality rendition was supplied. Store containment normalizes both
+the allowed root and returned path, keeping a component boundary and rejecting
+the source cache. A valid alias cannot cause a false outside-store rejection.
+Missing/outside-store/unreadable/changed imports, transfer/type creation, and
+registration now have distinct content-free codes. All remain before the send
+call; old `apple_media_import_failed` remains understood for older helpers.
 Photo/video use regular attachment flags; standalone Opus CAF uses the native
 audio-message flag and is verified as such before the send call. New/reply
 context remains explicit. Exact outgoing GUID plus all nonempty linked

@@ -238,6 +238,20 @@ the file. Project code never directly writes Apple's attachment/database
 paths. Imported bytes must match before registration and the sole send call.
 An import exceeding the 45-second preparation deadline cannot later send.
 
+Helper `0.1.9` corrects original-file selection (`highQuality:NO`) and resolves
+both the allowed root and returned path before checking store containment.
+It adds these bounded pre-send failure codes without changing request/response
+shapes, the public wire format, or the schema-2 Python reader:
+
+- `apple_media_transfer_unavailable`, `apple_media_type_unavailable`;
+- `apple_media_import_missing`, `apple_media_import_outside_store`;
+- `apple_media_import_unreadable`, `apple_media_import_changed`; and
+- `apple_media_registration_failed`.
+
+They do not contain paths/content and cannot authorize a retry. Older
+`apple_media_import_failed` remains supported. The operator's reported new
+photo failure used that old generic code; its exact live sub-step is unknown.
+
 Submitted media responses contain the usual five native fields plus
 `attachment_guids`, a unique exact-length list. Failures, uncertainties, and
 preflight keep the existing five-field shape. `sent` additionally requires

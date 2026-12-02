@@ -159,3 +159,27 @@ independently inspected. Stage 13 media and reaction acceptance remains open.
   reply/thread behavior were not independently inspected by the agent. The
   operator subsequently reported working replies on 2026-12-01. Local tests
   and builds alone do not authorize deployment or sending.
+
+## Initial attachment candidate 0.1.8 (local checkpoint, not accepted)
+
+Photo/video and recorded-voice composition, hashing/conversion, authenticated
+staging, native descriptor import, and exact linked evidence were implemented
+on 2026-12-01. BMO passed 911 tests, two optional snapshot skips, and 10030
+subtests; the phone passed 140 tests; arm64/arm64e packaging succeeded.
+The QML views were rendered at 800x420 with invented media. A full-suite
+startup-order crash (exit 139) was corrected by deferring dispatch QObject
+creation until a Qt application exists; final checks passed without skipping
+the affected tests. Native fixture temporary directories were later contained
+under Python's owner; three sandbox-blocked socket tests passed on direct rerun.
+Logs remain under `/tmp/be_more_attachment_bmo_full_verified.log`,
+`/tmp/be_more_attachment_phone_full_final.log`,
+`/tmp/be_more_attachment_native_build_final.log`,
+`/tmp/be_more_attachment_bmo_full_final.log` (the corrected crash),
+`/tmp/be_more_attachment_phone_full_handoff.log`, and
+`/tmp/be_more_attachment_phone_socket_handoff.log`.
+
+The operator then reported a **new photo** rejected with
+`apple_media_import_failed`. No attachment physical gate was accepted.
+The generic code did not reveal which native import check failed. Current
+progress owns the locally reproduced original-source/path-alias corrections
+and helper `0.1.9`; the initial `0.1.8` update artifacts remain for rollback.
