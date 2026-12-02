@@ -183,3 +183,25 @@ The operator then reported a **new photo** rejected with
 The generic code did not reveal which native import check failed. Current
 progress owns the locally reproduced original-source/path-alias corrections
 and helper `0.1.9`; the initial `0.1.8` update artifacts remain for rollback.
+
+## Original-file/path correction 0.1.9 (not physically accepted)
+
+The first attachment correction selected the original local file, normalized
+both sides of the store containment check, and distinguished seven pre-send
+failure stages. An original-only fixture failed before the change, and an
+unresolved-root mutation separately failed the alias case. BMO's full suite
+passed 912 tests, two optional snapshot skips, and 10037 subtests in 24.42s;
+the phone passed 141 tests in 2.884s; arm64/arm64e packaging succeeded.
+Logs are `/tmp/be_more_attachment_import_bmo_full.log`,
+`/tmp/be_more_attachment_import_phone_full.log`,
+`/tmp/be_more_attachment_import_native_build.log`, and
+`/tmp/be_more_attachment_import_regression_before.log` (expected pre-fix failure).
+
+The operator subsequently reported “The phone did not import the attachment.
+Nothing was sent.” (`apple_media_import_missing`). This did not establish
+attachment acceptance. A content-free runtime probe confirmed iOS 15.1,
+Foundation/IMFoundation/IMCore/IMDPersistence loaded, and the five-argument
+conversation-aware import encoding `@44@0:8@16B24B28@32B40`. The old helper used
+the context-free call before resolving its chat. Current progress owns the
+`0.1.10` conversation-aware correction and remaining physical gates. The
+`0.1.9` bundle is retained as the immediate rollback, not a working media sender.

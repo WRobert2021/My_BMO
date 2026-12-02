@@ -1,13 +1,14 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: attachment import correction
-state: attachment_candidate_0_1_9_locally_verified_phone_update_pending
-next_action: Apply the native-only 0.1.8-to-0.1.9 update using native_sender/ATTACHMENT_IMPORT_FIX.md, reload SpringBoard, pass content-free preflight, restart the phone relay, and update/restart the kiosk for specific error wording. Separately review a new photo attempt and report any new failure wording; verify recipient receipt before proceeding to video/voice/reply gates. Keep rollback artifacts. Reactions remain next implementation after attachment acceptance.
+current_chapter: conversation-aware attachment import
+state: attachment_candidate_0_1_10_locally_verified_phone_update_pending
+next_action: Apply the native-only 0.1.9-to-0.1.10 update using native_sender/ATTACHMENT_CHAT_IMPORT.md, reload SpringBoard, pass content-free preflight, and restart the phone relay. Existing kiosk/Python files need no further update. Separately review one new photo attempt; if import fails, read the bounded media-import.status before restart/another media command. Verify recipient receipt before video/voice/reply gates. Keep rollback artifacts. Reactions remain next implementation after attachment acceptance.
 last_verified: 2026-12-01
 last_physical_acceptance: 2026-12-01
 physical_acceptance_provenance: operator reported replies working; full earlier new-text evidence is 2026-10-02
-last_physical_attempt: operator reported a new photo rejected with apple_media_import_failed on 2026-12-01; no attachment acceptance
+last_physical_attempt: initial new photo failed with apple_media_import_failed; subsequent 0.1.9 attempt reported apple_media_import_missing on 2026-12-01; no attachment acceptance
+device_api_evidence: operator's read-only runtime probe confirmed iOS 15.1 and conversation-aware import encoding @44@0:8@16B24B28@32B40
 
 ## Stage index
 
@@ -19,7 +20,7 @@ last_physical_attempt: operator reported a new photo rejected with apple_media_i
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies accepted as below; initial photo import failed before send; 0.1.9 correction locally verified; physical attachment gates and reactions remain open |
+| 13 | in progress | text/replies accepted as below; photo import still failed with 0.1.9; conversation-aware 0.1.10 locally verified; physical attachment gates and reactions remain open |
 | 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
 
 ## Accepted baseline
@@ -40,7 +41,7 @@ The operator requested photo, video, and audio sending, then clarified audio as
 **microphone recording**, not existing audio-file selection. This expands the
 written Stage 13 scope to recorded voice.
 
-- Candidate `0.1.9` retains one-recipient new/reply attachment sending from `0.1.8`.
+- Candidate `0.1.10` retains one-recipient new/reply attachment sending from `0.1.8`.
   The kiosk selects up to ten photos/videos (512 MiB total), previews them,
   accepts an optional caption, and shows exact recipient/attachment review.
 - Voice has explicit record, stop, listen, discard, and re-record controls,
@@ -74,37 +75,45 @@ written Stage 13 scope to recorded voice.
   service startup still text-preflights independently so optional media failure
   cannot stop accepted text or incoming delivery.
 
-## Photo import failure and correction
+## Current conversation-aware correction
 
-- The operator reported a **new photo** failing with “The phone could not
-  prepare the attachment. Nothing was sent.” This maps to `0.1.8`'s native
-  `apple_media_import_failed`, before `sendMessage:`. The old code merged
-  several import failures, so the exact live sub-step remains unknown.
-- `0.1.9` requests the approved original local file, not a separate high-quality
-  variant that was never supplied. It resolves the allowed root and returned
-  path consistently before checking store containment. Equivalent aliases are
-  accepted; sibling-store/cache paths and changed bytes remain rejected.
-- Seven bounded codes now distinguish transfer creation, media-type lookup,
-  missing/outside-store/unreadable/changed import, and registration. The kiosk
-  shows distinct content-free wording without initiating another send.
-- The strengthened original-only native fixture failed against `0.1.8`, then
-  passed with the correction. An isolated unresolved-root mutation failed the
-  alias case while the corrected code passes. These prove local defects and
-  regression coverage, not the exact live cause or successful phone import.
-- This update changes only the phone's native package plus kiosk error wording;
-  the four `0.1.8` Python files, public wire format, and schema 2 are unchanged.
+- After the initial new-photo rejection, the operator reported `0.1.9`'s
+  “The phone did not import the attachment. Nothing was sent.” This identifies
+  `apple_media_import_missing`: no usable imported path, or the original cache
+  path remaining, before the send call. Earlier corrections are in history.
+- The operator's content-free probe confirmed iOS **15.1**, four messaging
+  frameworks loaded, and the conversation-aware five-argument import ABI
+  `@44@0:8@16B24B28@32B40`. The helper had used the older context-free call and
+  resolved the chat afterward. API availability alone does not prove import.
+- `0.1.10` validates the exact native chat and reply thread before import,
+  passes the resolved chat GUID with original-file/internal-store flags, then
+  revalidates that same destination/thread before the sole send. Preflight
+  checks the observed ABI; no context-free/external-store fallback is used.
+- The strengthened invented fixture reproduced the context-free missing import
+  before the change. It now passes, including rejection of destination/thread
+  changes during import. Physical success and the real API's internal reason
+  for the old missing result remain unverified.
+- A failed import writes at most 1024 bytes of content-free result-kind/path-
+  relation/error-code metadata to native-owned `media-import.status`, mode
+  0600. No identifiers, real paths, filenames, digests, or content are stored.
+  Startup/next media command/removal clear it; diagnostic failure cannot change
+  sending. Tests reject symlink/hardlink overwrite and verify cleanup/privacy.
+- Only the native package changes at this step. The four Python files,
+  schema 2, public wire, and existing kiosk error wording remain unchanged.
 
 ## Deployment, cleanup, and remaining gates
 
 - The initial `0.1.8` source installation is `launcher.py`,
   `springboard_outbound.py`, `outbound_protocol.py`, and `outbound_state.py`.
   `native_sender/ATTACHMENTS.md` owns that baseline/schema-aware rollback.
-  `native_sender/ATTACHMENT_IMPORT_FIX.md` owns the current native-only `0.1.9`
+  `native_sender/ATTACHMENT_CHAT_IMPORT.md` owns the current native-only `0.1.10`
   copy/install, preflight, service restart, staging cleanup, and immediate
-  package rollback. It expects the installed helper to be `0.1.8`.
+  package rollback. It expects the installed helper to be `0.1.9`.
 - Current packages/instructions/license/checksums are under
-  `/tmp/be_more_attachment_import_fix_20261201/update/`; the matching archive is
-  `/tmp/be_more_attachment_import_fix_20261201/bmo-attachment-import-fix-0.1.9.tar.gz`.
+  `/tmp/be_more_attachment_chat_import_20261201/update/`; the matching archive is
+  `/tmp/be_more_attachment_chat_import_20261201/bmo-attachment-chat-0.1.10.tar.gz`.
+  Retain the `0.1.9` native-only bundle under
+  `/tmp/be_more_attachment_import_fix_20261201/` for rollback.
   The initial source snapshot and rollback baseline remain under
   `/tmp/be_more_attachment_native_20261201/update/`; the same content is in
   `/tmp/be_more_attachment_native_20261201/bmo-attachments-0.1.8.tar.gz`.
@@ -126,15 +135,16 @@ written Stage 13 scope to recorded voice.
 
 ## Verification
 
-- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. Final full
-  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` passed
-  **912 tests, 2 skipped, 10037 subtests** in 24.42s. The optional local-snapshot
-  tests skipped because their ignored snapshots were unavailable.
+- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. With no kiosk
+  runtime change at this step, the complete primary relay run
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider tests/test_imessage_*.py`
+  passed **197 tests, 2 skipped, 52 subtests** in 10.03s. Optional local-snapshot
+  tests skipped because ignored snapshots were unavailable. The last full BMO
+  run (912 tests/2 skips/10037 subtests) is the unchanged `0.1.9` checkpoint.
 - Existing phone `.venv`: CPython 3.9.6; deployed target remains 3.9.9. Final
   `.venv/bin/python -B -m unittest discover -s tests -q` passed **141 tests**
-  in 2.884s. Full suites used local socket access for invented fixtures, never
-  the phone. The focused BMO run passed 51 tests/25 subtests; the focused phone
-  run passed three tests before full verification.
+  in 2.795s. Runs used local socket access for invented fixtures, never the
+  phone. Two focused phone tests passed before full verification.
 - Narrow checks ran before full suites. Coverage includes shared audio wire
   bytes, durable reservation/replay/lost results, real local descriptor passing,
   invented native import/message/reply/voice/video/timeout paths, exact joined
@@ -142,7 +152,7 @@ written Stage 13 scope to recorded voice.
   source integrity, recorder lifecycle, and real QML controls/GUI-thread routing.
   A native retained-handle leak was caught with a weak-reference check and fixed
   using typed ARC alloc/init; the original new-text path was preserved.
-- Package `0.1.9` built with existing Theos/ldid for arm64 and arm64e. Build
+- Package `0.1.10` built with existing Theos/ldid for arm64 and arm64e. Build
   outputs, module cache, and staging stayed under the task's `/tmp` directory.
   No external dependency was added/upgraded/removed. UniformTypeIdentifiers is
   a system framework compatible with the existing iOS 15 minimum.
@@ -152,12 +162,12 @@ written Stage 13 scope to recorded voice.
   `tests/test_imessage_outbound_attachments.py` and its QML probe, existing
   outbound/runtime contracts, and phone `tests/test_springboard_attachments.py`
   plus `tests/native_attachments.m`.
-- Full logs: `/tmp/be_more_attachment_import_bmo_full.log`,
-  `/tmp/be_more_attachment_import_phone_full.log`, and
-  `/tmp/be_more_attachment_import_native_build.log`. The expected pre-fix
-  original-only regression failure is in
-  `/tmp/be_more_attachment_import_regression_before.log`.
-  Earlier `0.1.8` verification and its corrected startup crash are retained in
+- Current logs: `/tmp/be_more_attachment_chat_bmo_relay.log`,
+  `/tmp/be_more_attachment_chat_phone_full.log`, and
+  `/tmp/be_more_attachment_chat_native_build.log`. The expected pre-fix
+  context-free import regression failure is in
+  `/tmp/be_more_attachment_chat_regression_before.log`.
+  Earlier `0.1.8`/`0.1.9` verification and the corrected startup crash remain in
   [Stage 13 history](history/stage_13.md).
 
 ## Issue-list and continuation notes

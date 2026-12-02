@@ -25,8 +25,9 @@ replies are implemented/tested locally. After receiving the `0.1.7` correction
 and update procedure, the operator reported replies working on 2026-12-01.
 The operator then authorized photo/video/audio sending and selected microphone
 recording for audio. The initial `0.1.8` photo attempt failed before sending.
-Candidate `0.1.9` corrects original-file import selection/path normalization
-and distinguishes import failure stages. Its deployment, real Pi microphone
+Candidate `0.1.10` passes the verified native chat to the conversation-aware
+import API confirmed by the operator on iOS 15.1, retaining the `0.1.9` source/
+path checks and distinct failure stages. Its deployment, real Pi microphone
 capture, native phone import, and physical attachment acceptance remain pending.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
@@ -119,6 +120,13 @@ After the operator reported a new-photo import failure, `0.1.9` corrects native
 original-file selection and normalizes both sides of the store containment
 check. Seven content-free pre-send error codes identify the failed stage;
 the public protocol and phone Python/state readers are unchanged.
+The next `0.1.9` attempt reported `apple_media_import_missing`. The operator's
+runtime probe confirmed the five-argument import ABI on iOS 15.1. Candidate
+`0.1.10` resolves and validates the native chat before that call, then checks
+the same destination/thread again before sending. Failed imports write only
+bounded enums/error codes to native-owned mode-0600 `media-import.status`;
+startup, the next media command, and removal clear it. No real path/identifier/
+content is logged, and diagnostic failure cannot affect send behavior.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -190,7 +198,7 @@ remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
 phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
 and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
-the `0.1.9` attachment correction still needs deployment/physical acceptance and
+the `0.1.10` attachment correction still needs deployment/physical acceptance and
 reaction implementation remains open.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 

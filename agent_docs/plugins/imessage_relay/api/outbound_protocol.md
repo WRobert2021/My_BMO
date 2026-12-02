@@ -252,6 +252,22 @@ They do not contain paths/content and cannot authorize a retry. Older
 `apple_media_import_failed` remains supported. The operator's reported new
 photo failure used that old generic code; its exact live sub-step is unknown.
 
+The next reported `0.1.9` failure was `apple_media_import_missing`. The
+operator's read-only probe confirmed iOS 15.1 and the conversation-aware import
+ABI `@44@0:8@16B24B28@32B40`. Candidate `0.1.10` requires that five-argument
+selector and validates the exact native destination/reply thread before import.
+Its chat GUID is native-derived from the explicit approved recipient/context;
+the public request gains no field. The same destination/thread is checked again
+before sending. No context-free or external-store fallback is attempted.
+
+On a failed import, native-owned `media-import.status` may contain at most
+1024 bytes with exactly `version: 1`, `api`, `result`, `path`, and `error_code`.
+Here `path` is only a relation enum (`missing`, `relative`, `source`, `store`,
+`outside`), never a filesystem path. `api` is `contextual`/`not_called`; `result`
+is `nil`/`string`/`url`/`dictionary`/`array`/`number`/`other`. It is mode 0600,
+cleared at startup, next media command, and package removal, and is best-effort.
+This is a content-free operator diagnostic, not a command/status wire change.
+
 Submitted media responses contain the usual five native fields plus
 `attachment_guids`, a unique exact-length list. Failures, uncertainties, and
 preflight keep the existing five-field shape. `sent` additionally requires

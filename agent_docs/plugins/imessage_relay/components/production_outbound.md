@@ -15,8 +15,11 @@ evidence was not independently rechecked. Candidate `0.1.8` implements photo,
 video, and microphone-recorded voice sending locally, including media replies.
 After the operator reported a new-photo import failure, `0.1.9` corrects
 original-file import selection and store-path alias normalization. The exact
-live import sub-step was hidden by the old generic code; correction deployment
-and physical attachment acceptance remain pending. Groups and
+live import sub-step was hidden by the old generic code. A subsequent `0.1.9`
+attempt reported `apple_media_import_missing`; the operator confirmed the
+conversation-aware import ABI on iOS 15.1. Candidate `0.1.10` passes validated
+chat context before import. Its deployment and physical acceptance remain
+pending. Groups and
 reactions still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
@@ -167,6 +170,17 @@ the source cache. A valid alias cannot cause a false outside-store rejection.
 Missing/outside-store/unreadable/changed imports, transfer/type creation, and
 registration now have distinct content-free codes. All remain before the send
 call; old `apple_media_import_failed` remains understood for older helpers.
+Helper `0.1.10` requires the conversation-aware five-argument import ABI,
+observed directly on the operator's iOS 15.1 phone. It validates the native
+one-recipient chat and reply thread first, passes that chat GUID with
+`highQuality:NO`, `copyWithinAttachmentStore:YES`, and `storeAtExternalPath:NO`,
+then revalidates the same destination/thread immediately before sending.
+It never retries the context-free call or bypasses import validation.
+Failed imports optionally write a mode-0600 `media-import.status` under the
+native runtime directory. It contains only bounded API/result-kind/path-
+relation/error-code enums, no paths/identifiers/content. The next media command,
+helper startup, and package removal clear it; failure to write diagnostics
+cannot affect sending. Symlink/hardlink overwrite is rejected.
 Photo/video use regular attachment flags; standalone Opus CAF uses the native
 audio-message flag and is verified as such before the send call. New/reply
 context remains explicit. Exact outgoing GUID plus all nonempty linked
