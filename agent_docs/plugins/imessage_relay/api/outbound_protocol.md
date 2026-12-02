@@ -149,8 +149,13 @@ reply, media, and reaction physical execution remain separately gated.
 
 ## Local explicit-reply bridge extension
 
-Package `0.1.6` adds local reply execution; recorded device acceptance still
-covers `0.1.5` new text only. HTTP command schema and authentication are unchanged.
+Package `0.1.6` adds reply execution and was operator-verified installed with
+content-free preflight `ready` and relay running on 2026-12-01. Physical send
+acceptance still covers the earlier `0.1.5` new text only. HTTP command schema
+and authentication are unchanged.
+The subsequent operator-reported reply failed with `apple_reply_target_unavailable`
+despite the original remaining visible. Candidate `0.1.7` corrects a reproduced
+main-queue history-lookup timeout and has not been deployed/physically accepted.
 The Python executor validates the exact incoming message/chat/sole recipient
 through one read-only Apple transaction before contacting native code.
 
@@ -169,5 +174,22 @@ uncertain with no automatic execution retry. Native responses retain the
 existing exact five fields: `protocol_version`, `state`, `command_id`, `guid`,
 and `error_code`.
 
-See [progress](../progress.md) for current local verification and the next
-acceptance chapter. Local implementation/tests do not reverify live deployment.
+Candidate `0.1.7` starts asynchronous history loading on the main queue and
+waits at most two seconds on the socket worker, leaving the main queue free
+for completion. A late or duplicate callback cannot trigger a send. It checks
+the exact loaded GUID/sender/direction/type and existing native destination;
+the trusted Python caller owns the read-only database chat association check.
+Native chat-cache occupancy is not required. The five-field response and
+request shapes are unchanged. Definite pre-send failures distinguish:
+
+- `apple_reply_database_unavailable`: read-only database open/query failed;
+- `apple_reply_lookup_timeout`: native history completion exceeded the bound;
+- `apple_reply_lookup_failed`: native loader/selector/exception failure; and
+- `apple_reply_target_unavailable`: the exact lookup returned no unique source.
+
+These codes contain no paths, SQL, recipients, or message content. The kiosk
+does not interpret them as proof of deletion. After entry into `sendMessage:`,
+existing exception/transport/evidence uncertainty rules still apply.
+
+See [progress](../progress.md) for local checks, operator-provided deployment
+evidence, retained rollback artifacts, and the pending physical reply gate.

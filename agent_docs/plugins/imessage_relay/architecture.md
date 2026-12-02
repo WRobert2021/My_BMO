@@ -162,7 +162,7 @@ the restricted service. A trusted installer-created identity marker bridges
 the Procursus-only numeric service identity into SpringBoard, and the fixed
 socket address uses the short `/var/jb` rootless path to remain within Darwin's
 Unix-socket limit. The last physically accepted package `0.1.5` permits only a
-new single-recipient text command. Local `0.1.6` adds an
+new single-recipient text command. Installed `0.1.6` adds an
 explicit reply against an existing chat/message, with read-only source checks,
 native thread resolution, and fail-closed handling of ambiguous parts. The
 public wire shape is unchanged. The helper returns a generated GUID, and the
@@ -173,8 +173,14 @@ At the last recorded physical acceptance on 2026-10-02, native package `0.1.5`
 and its exact launch definitions were installed. One separately authorized new
 text passed kiosk confirmation, authenticated phone
 submission, exact outgoing-GUID evidence, phone history, and recipient
-delivery. That authorization is consumed. Local reply implementation now awaits
-reviewed deployment and separate physical acceptance. Media and reaction
+delivery. That authorization is consumed. The operator verified `0.1.6`
+deployment, content-free reply readiness, and relay running on 2026-12-01.
+The operator then reported a reply lookup failure despite the original being
+present. Local candidate `0.1.7` keeps the main queue free for the asynchronous
+history callback: the socket worker alone waits, then resumes preparation on
+the main queue. It preserves exact database chat membership plus native
+GUID/sender/destination checks without a chat-cache prerequisite. Candidate
+deployment and physical reply acceptance remain pending. Media and reaction
 execution remain unfinished Stage 13 work.
 
 See [progress](progress.md) for the later repository audit and the distinction

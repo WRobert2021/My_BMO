@@ -32,7 +32,10 @@ the phone's Messages database during normal operation.
 Stage 13 outbound remains experimental. New single-recipient iMessage text has
 passed the complete kiosk-confirmation-to-recipient path through the
 SpringBoard helper. Explicit single-recipient reply text is implemented and
-tested locally in helper `0.1.6`, with deployment/physical acceptance pending.
+tested locally. Helper `0.1.6` passed operator-run installation/readiness checks
+on 2026-12-01, but a reply attempt reported the original unavailable despite
+its presence on the phone. Local helper `0.1.7` fixes a reproduced main-queue
+lookup timeout; deployment and physical reply acceptance remain pending.
 Photo/video sends and reactions remain unfinished and separately gated.
 
 Safety boundaries:

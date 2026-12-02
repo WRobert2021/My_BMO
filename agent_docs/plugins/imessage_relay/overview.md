@@ -21,8 +21,11 @@ Stage 12 incoming delivery is complete. Stage 13 outbound is in progress. A
 new, single-recipient iMessage text has passed the complete production path,
 including kiosk confirmation, authenticated phone submission, exact outgoing
 GUID evidence, phone history, and recipient delivery. Explicit single-recipient
-replies are now implemented and tested locally, including native context tests,
-but await deployment and separate physical acceptance. Photo/video and reaction
+replies are implemented/tested locally, deployed in helper `0.1.6`, and have
+passed operator-run content-free readiness checks. The first reported reply
+attempt failed to resolve an existing original. Local helper `0.1.7` corrects
+a reproduced main-queue lookup timeout; deployment and physical reply acceptance
+remain pending. Photo/video and reaction
 execution remain unfinished. Stage 14 is planned but not authorized.
 
 ## Ownership
@@ -91,12 +94,19 @@ uses the validated destination as canonical, calls `sendMessage:` at most once,
 and returns the generated GUID. The Python relay reports `sent` only after a
 bounded read-only query finds that exact outgoing GUID.
 
-Local package `0.1.6` additionally accepts an explicit reply with the exact chat
+Installed package `0.1.6` additionally accepts an explicit reply with the exact chat
 and source-message GUID. Python validates that source read-only; native code
 resolves the existing chat and thread, rejects ambiguous parts and SMS/group
 routing, and preserves exact-GUID evidence and terminal uncertainty. The
-production new-text action is unchanged. Deployment and physical reply
-acceptance remain pending; groups, media, and reactions remain rejected.
+production new-text action is unchanged. Operator-reported deployment/preflight
+passed on 2026-12-01, followed by a reported lookup failure. Candidate `0.1.7`
+starts exact-GUID history loading on the main queue, waits only on the socket
+worker, and discards late/duplicate callbacks. Database chat membership is
+validated by the Python caller; native validation checks the loaded GUID,
+sender, direction/type, existing chat, recipient, and routing without requiring
+a populated chat cache. Lookup/database failures have distinct content-free
+codes and kiosk wording. Candidate deployment and physical acceptance remain
+pending. Groups, media, and reactions remain rejected.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -155,7 +165,9 @@ side may degrade without blocking BMO or unrelated plugins.
 The 2026-12-01 local reply chapter passed the complete BMO and standalone phone
 suites, executable invented native-context tests, a fat native `0.1.6` build,
 and an offscreen composer/confirmation inspection. Physical new-text acceptance
-remains the recorded 2026-10-02 evidence; physical reply acceptance is pending.
+remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
+phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
+and kiosk code updated/restarted; physical reply acceptance is pending.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

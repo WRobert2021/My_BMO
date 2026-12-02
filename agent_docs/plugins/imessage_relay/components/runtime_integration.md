@@ -108,9 +108,14 @@ When the optional outbound coordinator is available, **NEW MESSAGE** and reply
 actions open a composer, resolve context from the current feed, and show a
 separate exact recipient/text review. Only the matching one-shot **SEND**
 confirmation starts background submission. Production Apple execution is
-currently accepted only for new single-recipient text; replies remain blocked
-on the last recorded installed helper. Local package `0.1.6` implements replies
-and awaits deployment/physical acceptance.
+currently accepted only for new single-recipient text. Helper `0.1.6` now
+implements replies and passed operator-run deployment/readiness checks on
+2026-12-01. The operator confirmed kiosk code updated/restarted; physical reply
+send failed with the original reported unavailable despite its presence.
+Candidate helper `0.1.7` fixes a reproduced main-queue lookup timeout and needs
+deployment. The kiosk now distinguishes missing lookup results, lookup timeouts,
+native lookup errors, and database-check errors without claiming deletion.
+Uncertain results retain their uncertainty warning for every error code.
 
 Each composer has an in-memory draft ID. QML synchronizes fields after bindings
 settle only when that ID changes, pre-fills read-only reply recipients, and

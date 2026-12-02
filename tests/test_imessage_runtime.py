@@ -847,6 +847,28 @@ class IMessageRuntimeViewTests(unittest.TestCase):
         )
         self.assertIsNone(view.payload()["outboundConfirmation"])
 
+    def test_reply_lookup_failures_show_the_actual_failure_without_claiming_deletion(self) -> None:
+        messages = {
+            "apple_reply_target_unavailable": "The phone could not find the selected original message. Nothing was sent.",
+            "apple_reply_database_unavailable": "The phone could not check the original message. Nothing was sent.",
+            "apple_reply_lookup_timeout": "The phone timed out loading the original message. Nothing was sent.",
+            "apple_reply_lookup_failed": "The phone could not load the original message. Nothing was sent.",
+        }
+        status = Mock()
+        view = QtIMessageRelayView(
+            Mock(), status_provider=self.status, reconcile_recent=Mock(),
+            reconcile_month=Mock(), on_close=Mock(), prepare_outbound_text=Mock(),
+            confirm_outbound=Mock(), cancel_outbound=Mock(), outbound_status_provider=status,
+        )
+        self.addCleanup(view.close)
+        for code, message in messages.items():
+            with self.subTest(code=code):
+                status.return_value = type("Status", (), {"state": "failed", "error_code": code})()
+                self.assertEqual(view.payload()["outboundMessage"], message)
+                status.return_value = type("Status", (), {"state": "uncertain", "error_code": code})()
+                self.assertEqual(view.payload()["outboundMessage"],
+                    "Message result is uncertain; it will not be sent again automatically.")
+
     def test_qt_view_resolves_reply_context_from_current_feed(self) -> None:
         host = Mock()
         prepare = Mock(

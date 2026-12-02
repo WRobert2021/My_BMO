@@ -8,9 +8,12 @@ private TLS/HMAC relationship but remains a separate command plane: outbound
 failure cannot stop incoming delivery or rewrite incoming receipt history.
 
 New single-recipient text is the only current production Apple-execution path.
-It passed end-to-end physical acceptance on 2026-10-02. Local package `0.1.6`
-implements explicit single-recipient replies and passes invented/local tests;
-deployment and physical reply acceptance remain pending. Groups, photo/video,
+It passed end-to-end physical acceptance on 2026-10-02. Package `0.1.6`
+implements explicit single-recipient replies and passes invented/local tests.
+The operator verified deployment/preflight on 2026-12-01; physical reply send
+attempt failed with an unavailable-original error despite the original being
+visible. Local candidate `0.1.7` corrects a reproduced lookup scheduling bug;
+its deployment and physical acceptance remain pending. Groups, photo/video,
 and reaction shapes still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
@@ -37,7 +40,8 @@ Phone project:
 - `springboard_outbound.py`: strict local native-helper client and exact-GUID
   evidence plus read-only reply-target validation; and
 - `native_sender/`: SpringBoard-injected Apple-send boundary;
-  `BMOReplyContext.h` owns testable existing-chat and thread selection.
+  `BMOReplyContext.h` owns testable existing-chat/source/thread selection and
+  `BMOReplyLookup.h` owns main-queue dispatch and bounded worker-side lookup.
 
 ## Command lifecycle
 
@@ -100,11 +104,19 @@ and `reply_to_message_id` to the existing text request fields.
 
 Native reply preparation looks up the existing chat by GUID, verifies its
 recipient and iMessage account/routing, and loads only the exact source GUID
-through `IMChatHistoryController`, with a two-second bounded wait. It verifies
-chat membership, then reuses the source thread identifier or derives one from
+through `IMChatHistoryController`. Candidate `0.1.7` initiates loading on the
+main queue and waits at most two seconds on the socket worker. Its main queue
+remains free for completion; expired and duplicate callbacks are discarded and
+can never send. Successful lookup alone returns to the main queue for exact
+GUID/sender/direction/type and destination validation, thread preparation, and
+the sole send call. The trusted Python caller verifies database chat membership;
+native code no longer requires the independently loaded source to occupy
+IMChat's cache. It reuses the source thread identifier or derives one from
 exactly one matching message part. Ambiguous multipart sources fail closed.
 The new-text action is preserved separately. No public text reply part/thread
-field was added; `target_part` remains reaction-only.
+field was added; `target_part` remains reaction-only. Read-only database
+failures, native lookup errors/timeouts, and missing results have separate
+content-free codes; the kiosk does not claim that a failed lookup proves deletion.
 
 Selector research references are [BlueBubbles IMCore documentation](https://github.com/BlueBubblesApp/bluebubbles-docs/blob/master/private-api/imcore-documentation.md)
 and [observed IMChatRegistry headers](https://github.com/nst/iOS-Runtime-Headers/blob/master/PrivateFrameworks/IMCore.framework/IMChatRegistry.h).
@@ -219,8 +231,18 @@ the native candidate build, and the rendered reply composer/confirmation.
 Exact results, loopback requirements, and limits are maintained in
 [progress](../progress.md).
 
-Local `0.1.6` builds for `arm64`/`arm64e` and passes native invented-object,
-Python 3.9, kiosk, replay, lost-response/restart, and failure tests. This does
-not change the recorded installed version or authorize device contact. Next is
-reviewed reply deployment/preflight and separately authorized physical reply
-acceptance, followed by photo/video and reaction add/remove.
+Package `0.1.6` builds for `arm64`/`arm64e` and passes native invented-object,
+Python 3.9, kiosk, replay, lost-response/restart, and failure tests. The operator
+then installed both Python updates and `0.1.6`, reloaded SpringBoard, and
+reported preflight `ready`, relay running, and the updated/restarted kiosk.
+Uploaded copies/staging were removed; rollback and Mac build artifacts remain
+until acceptance. A later reply attempt reported the original unavailable
+despite its presence on the phone. An invented native reproduction proved that
+`0.1.6`'s main-queue nested-run-loop wait can time out before a queued completion
+gets to run. Candidate `0.1.7` fixes that scheduling defect and removes the
+chat-cache prerequisite while preserving exact database/native source binding.
+The phone Python diagnostic update and helper need deployment, followed by
+updated/restarted kiosk code and one explicitly confirmed physical reply with
+thread/recipient verification. Phone-project `native_sender/README.md` has the
+guarded copy/install/preflight/staging-cleanup procedure. Photo/video and
+reaction add/remove follow successful reply acceptance.
