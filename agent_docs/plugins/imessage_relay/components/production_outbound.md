@@ -13,13 +13,10 @@ scheduling defect. The operator reported replies working on 2026-12-01 after
 receiving the update procedure. Exact device/version/GUID/thread/receipt
 evidence was not independently rechecked. Candidate `0.1.8` implements photo,
 video, and microphone-recorded voice sending locally, including media replies.
-After the operator reported a new-photo import failure, `0.1.9` corrects
-original-file import selection and store-path alias normalization. The exact
-live import sub-step was hidden by the old generic code. A subsequent `0.1.9`
-attempt reported `apple_media_import_missing`; the operator confirmed the
-conversation-aware import ABI on iOS 15.1. Candidate `0.1.10` passes validated
-chat context before import. Its deployment and physical acceptance remain
-pending. Groups and
+The persistence-import candidates through `0.1.10` failed before sending;
+operator diagnostics confirmed nil/source-cache. Current candidate `0.1.11`
+uses iPhone ChatKit media/composition APIs separately confirmed on iOS 15.1.
+Its deployment and physical attachment acceptance remain pending. Groups and
 reactions still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
@@ -48,8 +45,8 @@ Phone project:
 - `native_sender/`: SpringBoard-injected Apple-send boundary;
   `BMOReplyContext.h` owns testable existing-chat/source/thread selection and
   `BMOReplyLookup.h` owns main-queue dispatch and bounded worker-side lookup;
-  `BMOAttachmentFiles.h` validates descriptors/copies/body attributes and
-  `BMOAttachmentSender.h` owns Apple import and media execution.
+  `BMOAttachmentFiles.h` validates descriptors, copying, hashing, and voice format and
+  `BMOAttachmentSender.h` owns ChatKit preparation, registered-file verification, and execution.
 
 Kiosk `outbound.attachments` owns cancellable metadata hashing and generated
 voice conversion; `outbound.voice` owns explicit Qt microphone capture. The
@@ -163,28 +160,32 @@ are service-owned. A bounded status-only poll can resolve slow native imports.
 The native helper accepts at most 512 MiB total, validates every descriptor and
 hash, verifies the imported copy, and builds exact transfer/part attributes.
 The 45-second preparation deadline is checked immediately before sending.
-Helper `0.1.9` imports the approved local file with `highQuality:NO`, since no
-separate high-quality rendition was supplied. Store containment normalizes both
-the allowed root and returned path, keeping a component boundary and rejecting
-the source cache. A valid alias cannot cause a false outside-store rejection.
-Missing/outside-store/unreadable/changed imports, transfer/type creation, and
-registration now have distinct content-free codes. All remain before the send
-call; old `apple_media_import_failed` remains understood for older helpers.
-Helper `0.1.10` requires the conversation-aware five-argument import ABI,
-observed directly on the operator's iOS 15.1 phone. It validates the native
-one-recipient chat and reply thread first, passes that chat GUID with
-`highQuality:NO`, `copyWithinAttachmentStore:YES`, and `storeAtExternalPath:NO`,
-then revalidates the same destination/thread immediately before sending.
-It never retries the context-free call or bypasses import validation.
-Failed imports optionally write a mode-0600 `media-import.status` under the
-native runtime directory. It contains only bounded API/result-kind/path-
-relation/error-code enums, no paths/identifiers/content. The next media command,
-helper startup, and package removal clear it; failure to write diagnostics
-cannot affect sending. Symlink/hardlink overwrite is rejected.
-Photo/video use regular attachment flags; standalone Opus CAF uses the native
-audio-message flag and is verified as such before the send call. New/reply
-context remains explicit. Exact outgoing GUID plus all nonempty linked
-attachment GUIDs and no recorded Apple error are required for `sent`.
+The helper lazily loads ChatKit for optional media only. The operator verified
+its URL-media factory, normal/audio composition, exact-chat conversation lookup,
+and message-construction signatures on iOS 15.1. Media objects and a fresh
+composition are built on the main thread as required by these iPhone APIs;
+Apple owns import, registration, body attributes, and the audio-message flag.
+No ChatKit send method or direct persistence primitive is invoked.
+
+The worker requires every native registered transfer GUID/path to reference a
+real Apple-store file whose size and SHA-256 match the reviewed source. A
+preview URL or source-cache path cannot satisfy registration. The mobile-owned
+source cache is `/var/mobile/Library/Caches/com.bmo.imessage-relay.sender`
+(0700/files 0600); requests/startup/removal clean owned data explicitly.
+Before its sole `IMChat sendMessage:` call, the helper revalidates the exact
+iMessage chat/recipient, explicit reply thread, native registered paths, message
+identity/transfer GUIDs, and native audio flag. Missing or changed evidence
+fails before sending; post-call uncertainty never retries. Exact outgoing GUID
+plus every nonempty linked attachment GUID and no recorded Apple error remain
+required for `sent`.
+
+Failed preparation can write bounded version-2 `media-import.status` metadata
+under the native IPC runtime: API/stage/result-kind/path-relation/error-code
+enums only, never real paths/identifiers/content. It is mode 0600; next media
+command/startup/removal clear it. Diagnostic failure cannot affect sending;
+symlink/hardlink overwrite is rejected. The old persistence theories and fake
+objects were not evidence of actual Apple behavior; see history for failed
+candidates and progress for the current physical gates.
 
 Phone relay-owned state migrates atomically from schema 1 to 2 for audio,
 preserving existing command identity/state and resumable upload bytes/offsets.
@@ -215,7 +216,7 @@ through ElleKit. It:
 - validates `LOCAL_PEERCRED` against an installer-owned mode-`0000` marker for
   the exact `pi-bmo` UID/GID;
 - uses a `mobile:pi-bmo` mode-`2710` socket directory and mode-`0660` socket;
-- loads only the required non-UI messaging frameworks;
+- loads IMCore for accepted text and lazily loads ChatKit for optional media;
 - verifies the exact account/registry/handle/message/chat selectors;
 - waits at most five seconds for a sendable iMessage account;
 - preserves text preflight/new-text behavior; local `0.1.6` adds separate

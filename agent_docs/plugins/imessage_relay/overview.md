@@ -25,9 +25,10 @@ replies are implemented/tested locally. After receiving the `0.1.7` correction
 and update procedure, the operator reported replies working on 2026-12-01.
 The operator then authorized photo/video/audio sending and selected microphone
 recording for audio. The initial `0.1.8` photo attempt failed before sending.
-Candidate `0.1.10` passes the verified native chat to the conversation-aware
-import API confirmed by the operator on iOS 15.1, retaining the `0.1.9` source/
-path checks and distinct failure stages. Its deployment, real Pi microphone
+The `0.1.10` diagnostic still reported no import. Candidate `0.1.11` uses the
+iPhone ChatKit media/composition pipeline confirmed by a second operator probe,
+retaining registered-file size/hash checks and explicit destination/thread
+validation. Its deployment, real Pi microphone
 capture, native phone import, and physical attachment acceptance remain pending.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
@@ -112,21 +113,19 @@ sender, direction/type, existing chat, recipient, and routing without requiring
 a populated chat cache. Lookup/database failures have distinct content-free
 codes and kiosk wording. The operator subsequently reported replies working;
 exact device/version/GUID/thread/receipt details were not independently audited.
-Candidate `0.1.8` adds a separate descriptor-based media action for photos,
-videos, and standalone recorded voice, including media replies. Groups and
-reactions remain rejected. See the outbound component/protocol docs for limits
-and the schema-2 phone-state upgrade.
-After the operator reported a new-photo import failure, `0.1.9` corrects native
-original-file selection and normalizes both sides of the store containment
-check. Seven content-free pre-send error codes identify the failed stage;
-the public protocol and phone Python/state readers are unchanged.
-The next `0.1.9` attempt reported `apple_media_import_missing`. The operator's
-runtime probe confirmed the five-argument import ABI on iOS 15.1. Candidate
-`0.1.10` resolves and validates the native chat before that call, then checks
-the same destination/thread again before sending. Failed imports write only
-bounded enums/error codes to native-owned mode-0600 `media-import.status`;
-startup, the next media command, and removal clear it. No real path/identifier/
-content is logged, and diagnostic failure cannot affect send behavior.
+Current candidate `0.1.11` adds descriptor-based photo/video/recorded-voice
+sending, including explicit media replies. Persistence candidates through
+`0.1.10` failed before sending; the operator's diagnostic confirmed nil/source-
+cache. A read-only SSH-stdin probe then confirmed iOS 15.1 ChatKit factories.
+Media objects and a fresh normal/audio composition are prepared on the main
+thread. Apple owns native message-body/voice-flag construction and registration.
+The worker verifies exact registered Apple-store files, then the helper checks
+the same recipient/chat/thread/paths/message identity before the sole send.
+The source cache is mobile-owned Library/Caches (0700/files 0600), cleaned per
+request/startup/removal. Version-2 runtime diagnostics contain only bounded
+stage/result/path-relation/error enums; diagnostic failure cannot affect send.
+The standalone `native_sender/inspect_media_api.py` is import/resource-free.
+Groups/reactions remain rejected; wire/schema 2 and kiosk runtime are unchanged.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -198,7 +197,7 @@ remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
 phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
 and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
-the `0.1.10` attachment correction still needs deployment/physical acceptance and
+the `0.1.11` attachment correction still needs deployment/physical acceptance and
 reaction implementation remains open.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 

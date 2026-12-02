@@ -205,3 +205,24 @@ conversation-aware import encoding `@44@0:8@16B24B28@32B40`. The old helper used
 the context-free call before resolving its chat. Current progress owns the
 `0.1.10` conversation-aware correction and remaining physical gates. The
 `0.1.9` bundle is retained as the immediate rollback, not a working media sender.
+
+## Conversation-aware persistence candidate 0.1.10 (physically failed)
+
+The candidate passed 141 phone tests, 197 relay tests/two optional snapshot
+skips/52 subtests, and arm64/arm64e build. It added destination/thread checks
+before and after a contextual persistence call plus content-free diagnostics.
+The operator then supplied `{api: contextual, result: nil, path: source,
+error_code: apple_media_import_missing, version: 1}`, repeated on 2026-12-02.
+This confirms no imported path and no send, not another physical attempt for
+each repeated report. The internal cause remains unknown. Prior fake quality-
+flag/conversation models did not establish actual Apple behavior and must not
+be treated as proof of root cause or acceptance.
+
+The next read-only probe, run over SSH stdin without installing phone files,
+confirmed iOS 15.1 and ChatKit media-object, normal/audio composition, exact-chat
+lookup, message-construction, and native transfer getter signatures. Current
+progress owns candidate `0.1.11`. The `0.1.10` bundle/logs remain the immediate
+rollback under `/tmp/be_more_attachment_chat_import_20261201/`,
+`/tmp/be_more_attachment_chat_phone_full.log`,
+`/tmp/be_more_attachment_chat_bmo_relay.log`, and
+`/tmp/be_more_attachment_chat_native_build.log`.

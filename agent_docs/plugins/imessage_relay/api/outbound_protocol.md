@@ -260,11 +260,23 @@ Its chat GUID is native-derived from the explicit approved recipient/context;
 the public request gains no field. The same destination/thread is checked again
 before sending. No context-free or external-store fallback is attempted.
 
-On a failed import, native-owned `media-import.status` may contain at most
-1024 bytes with exactly `version: 1`, `api`, `result`, `path`, and `error_code`.
+The operator subsequently confirmed that contextual call returned nil/source.
+Candidate `0.1.11` uses the iPhone ChatKit URL-media/composition/conversation
+factories whose signatures were separately verified on the same iOS 15.1 phone.
+Apple constructs the message and ordered transfer GUIDs; the helper verifies
+the exact registered Apple-store files and explicit destination/thread before
+the sole `IMChat sendMessage:`. It never accepts preview/cache-only paths as
+registered files. Request/response bodies and schema 2 remain unchanged.
+
+On failed preparation, native-owned `media-import.status` may contain at most
+1024 bytes with exactly `version: 2`, `api: "chatkit"`, `stage`, `result`, `path`,
+and `error_code`. Stage is `destination`, `media_object`, `composition`,
+`message`, or `registered_file`.
 Here `path` is only a relation enum (`missing`, `relative`, `source`, `store`,
-`outside`), never a filesystem path. `api` is `contextual`/`not_called`; `result`
-is `nil`/`string`/`url`/`dictionary`/`array`/`number`/`other`. It is mode 0600,
+`outside`), never a filesystem path. `result` is
+`nil`/`media_object`/`string`/`url`/`dictionary`/`array`/`number`/`other`.
+Older helpers use version 1 without stage and with `contextual`/`not_called`.
+The diagnostic is mode 0600,
 cleared at startup, next media command, and package removal, and is best-effort.
 This is a content-free operator diagnostic, not a command/status wire change.
 
