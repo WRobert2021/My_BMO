@@ -291,6 +291,69 @@ class WakeWordStreamingTests(unittest.TestCase):
         self.assertEqual(report["max_score"], 0.025)
         self.assertTrue(all(len(block) == 1280 for block in model.predict_calls))
 
+    def test_wake_capture_buffer_absorbs_a_scheduler_pause_without_a_gap(self):
+        clock = [0.0]
+        class BufferedDevice:
+            def __init__(self, **settings):
+                self.rate = settings["samplerate"]
+                requested = settings.get("latency")
+                self.latency = (float(requested) if isinstance(requested, (int, float))
+                                else max(0.0348, settings["blocksize"] / self.rate))
+                self.capacity = round(self.latency * self.rate)
+                self.consumed = self.read_calls = 0
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self, frames):
+                self.read_calls += 1
+                produced = round(clock[0] * self.rate)
+                overflow = produced - self.consumed > self.capacity
+                if overflow:
+                    self.consumed = produced - self.capacity
+                self.consumed += frames
+                clock[0] = max(clock[0], self.consumed / self.rate)
+                return np.ones(frames, dtype=np.int16), overflow
+        class SecondPredictionTriggers(_TriggeringModel):
+            def predict(self, audio):
+                super().predict(audio)
+                self.prediction_buffer["wakeword"] = [float(len(self.predict_calls) >= 2)]
+                if len(self.predict_calls) == 1:
+                    clock[0] += 0.12
+        model = SecondPredictionTriggers()
+        detector = self._detector(model)
+        detector.input_device, detector.preferred_rate = 7, 44100
+        streams = []
+        def open_stream(**settings):
+            stream = BufferedDevice(**settings)
+            streams.append(stream)
+            return stream
+        with patch("bmo.speech.choose_input_samplerate", return_value=44100), \
+             patch("bmo.speech.sd.InputStream", side_effect=open_stream), \
+             patch("bmo.speech.select.select", return_value=([], [], [])), \
+             patch("builtins.print") as printed:
+            self.assertEqual(detector.wait_for_trigger(threading.Event()), "WAKE")
+        self.assertEqual(len(streams), 1)
+        self.assertEqual(streams[0].read_calls, 2)
+        self.assertTrue(all(len(block) == 1280 for block in model.predict_calls))
+        self.assertFalse(any("Input overflow" in str(call) for call in printed.call_args_list))
+
+    def test_loose_read_fallback_keeps_explicit_buffering_and_full_model_window(self):
+        model = _TriggeringModel()
+        detector = self._detector(model)
+        detector.input_device, detector.preferred_rate = 7, 44100
+        stream = _InputStream([(np.ones(1024, dtype=np.int16), False)] * 4)
+        with patch("bmo.speech.choose_input_samplerate", return_value=44100), \
+             patch("bmo.speech.sd.InputStream", side_effect=[RuntimeError("invented initial read failure"), stream]) as opener, \
+             patch("bmo.speech.select.select", return_value=([], [], [])):
+            self.assertEqual(detector.wait_for_trigger(threading.Event()), "WAKE")
+        self.assertEqual(opener.call_count, 2)
+        self.assertEqual([call.kwargs["latency"] for call in opener.call_args_list], [0.25, 0.25])
+        self.assertEqual([call.kwargs["blocksize"] for call in opener.call_args_list], [0, 1024])
+        self.assertEqual(stream.read_calls, 4)
+        self.assertEqual(len(model.predict_calls), 1)
+        self.assertEqual(len(model.predict_calls[0]), 1280)
+
 
 class JsonExtractionTests(unittest.TestCase):
     def test_extracts_first_complete_object_from_model_wrapping(self) -> None:

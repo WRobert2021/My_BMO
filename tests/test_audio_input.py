@@ -1,6 +1,7 @@
 """Invented input streams: exclusive handoff, interruption, and lifetime."""
 
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -49,7 +50,7 @@ class MicrophoneOwnershipTests(unittest.TestCase):
             self.assertTrue(opened.is_set())
             rate.assert_called_once_with(7, 44100)
             input_stream.assert_called_once_with(device=7, samplerate=44100,
-                channels=1, dtype="int16", blocksize=2205)
+                channels=1, dtype="int16", blocksize=0, latency=0.25)
             backend.__exit__.assert_called_once()
             self.assertFalse(self.microphone.capture_requested.is_set())
             with self.microphone.runtime_input() as resumed:
@@ -82,6 +83,37 @@ class MicrophoneOwnershipTests(unittest.TestCase):
                 self.assertFalse(self.microphone.capture_requested.is_set())
                 with self.microphone.runtime_input() as resumed:
                     self.assertTrue(resumed)
+
+    def test_capture_buffer_absorbs_a_consumer_pause_without_losing_samples(self):
+        clock = [0.0]
+        class BufferedDevice:
+            def __init__(self, **settings):
+                self.rate = settings["samplerate"]
+                requested = settings.get("latency")
+                self.latency = (float(requested) if isinstance(requested, (int, float))
+                                else max(0.0348, settings["blocksize"] / self.rate))
+                self.capacity = round(self.latency * self.rate)
+                self.consumed = 0
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self, frames):
+                produced = round(clock[0] * self.rate)
+                overflow = produced - self.consumed > self.capacity
+                if overflow:
+                    self.consumed = produced - self.capacity
+                self.consumed += frames
+                clock[0] = max(clock[0], self.consumed / self.rate)
+                return b"\x01\x00" * frames, overflow
+        with patch("bmo.audio.choose_input_samplerate", return_value=44100), \
+             patch("sounddevice.RawInputStream", side_effect=BufferedDevice):
+            with self.microphone.capture(threading.Event()) as capture:
+                self.assertEqual(capture.read(), b"\x01\x00" * 2205)
+                # Model a scheduler/filesystem pause outside the audio backend.
+                clock[0] += 0.12
+                self.assertEqual(capture.read(), b"\x01\x00" * 2205)
+        self.assertFalse(self.microphone.capture_requested.is_set())
 
     def test_cancelled_wait_does_not_open_a_device_or_leave_runtime_suspended(self):
         cancelled = threading.Event()
@@ -276,3 +308,29 @@ class RuntimeMicrophoneIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(MicrophoneError, "microphone_cancelled"):
             with context.microphone.capture(threading.Event()):
                 self.fail("failed view retained microphone access")
+
+
+class InputBufferDiagnosticTests(unittest.TestCase):
+    def test_only_bounded_requested_and_negotiated_timing_metadata_is_logged(self):
+        from bmo.audio_input import report_input_buffering
+        with patch("builtins.print") as printed:
+            report_input_buffering(Mock(latency=0.25), owner="voice", sample_rate=44100, read_frames=2205)
+        printed.assert_called_once()
+        payload = json.loads(printed.call_args.args[0].split(": ", 1)[1])
+        self.assertEqual(payload, {"owner": "voice", "requested_latency_ms": 250.0,
+            "actual_latency_ms": 250.0, "sample_rate": 44100, "read_frames": 2205})
+
+    def test_unavailable_latency_and_broken_output_cannot_fail_capture(self):
+        from bmo.audio_input import report_input_buffering
+        class UnavailableLatency:
+            @property
+            def latency(self):
+                raise RuntimeError("invented private backend detail")
+        for stream in (UnavailableLatency(), Mock(latency=float("nan")), Mock(latency=-1)):
+            with self.subTest(stream=type(stream).__name__), patch("builtins.print") as printed:
+                report_input_buffering(stream, owner="wake", sample_rate=44100, read_frames=3528)
+                payload = json.loads(printed.call_args.args[0].split(": ", 1)[1])
+                self.assertIsNone(payload["actual_latency_ms"])
+                self.assertNotIn("private", printed.call_args.args[0])
+        with patch("builtins.print", side_effect=BrokenPipeError):
+            report_input_buffering(Mock(latency=0.25), owner="wake", sample_rate=44100, read_frames=3528)

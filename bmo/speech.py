@@ -17,6 +17,7 @@ import sounddevice as sd
 from openwakeword.model import Model
 
 from bmo.audio import choose_input_samplerate
+from bmo.audio_input import BLOCKING_INPUT_LATENCY_SECONDS, report_input_buffering
 from bmo.jsonio import first_json_object
 
 
@@ -151,7 +152,8 @@ class WakeWordDetector:
             "samplerate": input_rate,
             "channels": 1,
             "dtype": "int16",
-            "blocksize": input_chunk_size,
+            "blocksize": 0,
+            "latency": BLOCKING_INPUT_LATENCY_SECONDS,
             "device": self.input_device,
         }
 
@@ -179,7 +181,7 @@ class WakeWordDetector:
                 self.model.reset()
             try:
                 stream_args["blocksize"] = 1024
-                stream_args["latency"] = "high"
+                stream_args["latency"] = BLOCKING_INPUT_LATENCY_SECONDS
                 self._listen_loop(
                     stream_args,
                     1024,
@@ -233,6 +235,8 @@ class WakeWordDetector:
         diagnostic_reported = False
 
         with sd.InputStream(**stream_args) as stream:
+            report_input_buffering(stream, owner="wake", sample_rate=input_rate,
+                                   read_frames=input_chunk_size)
             print(
                 f"[AUDIO] Listening with rate {stream_args['samplerate']} "
                 f"and block {stream_args['blocksize']}",

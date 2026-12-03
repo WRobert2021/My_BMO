@@ -44,6 +44,15 @@ continues and can sustain an overflow loop on the Pi. Menu/PTT/shutdown checks
 remain active during recovery; a later independent burst resets again. This
 does not change microphone selection, recording formats, or phone sending.
 
+Wake and feature-voice blocking streams request 250 ms latency and use primary
+host-selected block sizing (`0`), independently of their logical 80/50 ms reads.
+The smaller-read wake fallback retains the explicit latency and existing full
+model-window accumulation. A content-free `Input buffering` line reports actual
+negotiated latency per stream; diagnostic failure cannot interrupt capture.
+The operator's short stopped-BMO Pi comparison had 2 overflows at the former
+80 ms actual setting and none for either proposed 250 ms stream. Full BMO/
+long-running Pi acceptance remains open; actual data loss is still rejected.
+
 The runtime's `MicrophoneCoordinator` and `CoordinatedAudioRecorder` own a
 single device lease for wake/adaptive/PTT input and optional menu capture.
 `FeatureMenuContext.microphone` supplies only a scoped provider. Feature RECORD

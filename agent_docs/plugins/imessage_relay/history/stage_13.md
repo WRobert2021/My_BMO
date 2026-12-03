@@ -275,3 +275,27 @@ provider and sample-count recording correction. The existing wake model,
 threshold, and 80 ms accumulation are preserved; bounded input diagnostics are
 added to distinguish the remaining physical wake failure. No phone or
 dependency change was required.
+
+## Shared input handoff followed by Pi buffering comparison
+
+The shared microphone/sample-count recording implementation passed the full
+local suite (938 tests, 2 skips, 10043 subtests). In the next two BMO runs the
+operator still observed repeated wake overflows and an interrupted-recording
+message. The diagnostic confirmed 1280 model samples at 16 kHz with maximum
+5.2 ms inference over its first 25 chunks; peak was 671 and maximum score
+0.0008. That short initial window does not describe every later utterance.
+
+A controlled stopped-BMO probe on the operator's Pi compared three roughly
+three-second raw-input trials. Current wake settings negotiated 80 ms latency:
+32 reads and 2 overflows. Host-selected blocks with explicit 250 ms latency
+negotiated 250 ms for both wake (37 reads, 0 overflows) and voice (58 reads,
+0 overflows). These operator-supplied results establish the short raw-device
+comparison; no audio files or message data were saved by the probe.
+
+Current code adopts those buffered settings for wake and feature-voice input,
+preserving 80 ms model windows, the smaller-read fallback, real-overflow
+rejection, configured device exclusivity, cancellation, and file cleanup.
+Negotiated timing is logged without content. Only `bmo/audio_input.py` and
+`bmo/speech.py` require recopying after the earlier eight-file foundation.
+BMO wake recognition, audible recording/playback, and long-running Pi behavior
+remain unverified; no iPhone/dependency/model/threshold change was made.

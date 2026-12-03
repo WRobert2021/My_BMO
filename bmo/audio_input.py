@@ -7,9 +7,37 @@ uses the runtime's device settings; consumers own recording files and workers.
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, contextmanager
+import json
+import math
 import threading
 import time
 from typing import Protocol
+
+
+# The Pi's USB device negotiated only 80 ms for the previous wake settings.
+# Explicit blocking-I/O headroom is independent of model/file chunk duration.
+BLOCKING_INPUT_LATENCY_SECONDS = 0.25
+
+
+def report_input_buffering(stream, *, owner: str, sample_rate: int, read_frames: int) -> None:
+    """Best-effort negotiated timing metadata; never log audio/device paths."""
+    actual_ms = None
+    try:
+        actual = stream.latency
+        if isinstance(actual, (int, float)) and math.isfinite(actual) and 0 <= actual <= 60:
+            actual_ms = round(actual * 1000, 1)
+    except Exception:
+        pass
+    try:
+        print("[AUDIO] Input buffering: " + json.dumps({
+            "owner": owner,
+            "requested_latency_ms": BLOCKING_INPUT_LATENCY_SECONDS * 1000,
+            "actual_latency_ms": actual_ms,
+            "sample_rate": sample_rate,
+            "read_frames": read_frames,
+        }, sort_keys=True, allow_nan=False), flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 class MicrophoneError(RuntimeError):
@@ -110,7 +138,9 @@ class MicrophoneCoordinator:
                 raise MicrophoneError("microphone_cancelled")
             with sd.RawInputStream(device=self._device, samplerate=sample_rate,
                                    channels=1, dtype="int16",
-                                   blocksize=max(1, sample_rate // 20)) as stream:
+                                   blocksize=0, latency=BLOCKING_INPUT_LATENCY_SECONDS) as stream:
+                report_input_buffering(stream, owner="voice", sample_rate=sample_rate,
+                                       read_frames=max(1, sample_rate // 20))
                 yield _PCMInput(stream, sample_rate, cancellation)
         finally:
             if acquired:

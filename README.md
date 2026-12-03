@@ -41,9 +41,11 @@ unchanged-identity checks; the presumed permanent-store prefix is retired.
 The operator reported a photo sent without error after the `0.1.12` update
 procedure. Video, recorded-voice playback, and media-reply acceptance remain
 open. Voice recording now uses BMO's configured microphone with exclusive
-access, sample-count duration, and cooperative wake-listener resume. The earlier
-overflow recovery remains; a bounded input diagnostic checks model sample
-windows without exposing audio. Pi verification is pending. See the
+access, sample-count duration, and cooperative wake-listener resume. Wake and
+voice blocking input now request 250 ms of buffering after the operator's Pi
+comparison eliminated the observed overflows. Model windows remain 80 ms;
+buffering/input diagnostics expose no audio. BMO wake/voice verification is
+still pending. See the
 [microphone update and check](agent_docs/shared/microphone_capture.md).
 Reaction add/remove remains unfinished.
 

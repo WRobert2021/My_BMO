@@ -37,7 +37,10 @@ recovery fix did not restore recording/activation on the Pi. Voice now uses
 the runtime's configured microphone through an exclusive scoped provider,
 with sample-count duration and cooperative wake resumption. Wake inference
 retains its existing model/threshold and full 80 ms windows, with bounded
-input diagnostics. These corrections still need physical Pi verification.
+input diagnostics. A later stopped-BMO Pi comparison confirmed that explicit
+250 ms blocking input removed overflows in both short wake/voice trials; the
+current capture uses those settings with host-selected blocks. BMO recording,
+wake recognition, and long-running Pi verification remain pending.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
 
