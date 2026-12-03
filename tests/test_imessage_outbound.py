@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import itertools
 import json
 import os
 from datetime import datetime
+from dataclasses import replace
 from pathlib import Path
 import sqlite3
+import ssl
 import tempfile
 import threading
 import unittest
@@ -186,6 +189,33 @@ class SimulatedPhoneTransport:
 
     def close(self):
         self.closed = True
+
+
+class InterruptedUploadTransport(SimulatedPhoneTransport):
+    """Drop invented upload requests or their ACKs at specified boundaries."""
+
+    def __init__(self, interruptions, *, error_type=TimeoutError):
+        super().__init__()
+        self.interruptions = list(interruptions)
+        self.error_type = error_type
+        self.requests = []
+        self.on_interrupt = None
+
+    def send(self, *, body, headers, path):
+        operation = (
+            "session" if path == OUTBOUND_MEDIA_SESSION_PATH else
+            "chunk" if path.startswith(OUTBOUND_MEDIA_CHUNK_PATH_PREFIX) else
+            "command" if path == OUTBOUND_COMMAND_PATH else "status"
+        )
+        self.requests.append(operation)
+        if self.interruptions and self.interruptions[0].startswith(operation + "_"):
+            interruption = self.interruptions.pop(0)
+            if interruption.endswith("_ack"):
+                super().send(body=body, headers=headers, path=path)
+            if self.on_interrupt is not None:
+                self.on_interrupt()
+            raise self.error_type("invented private transport detail")
+        return super().send(body=body, headers=headers, path=path)
 
 
 def client_config() -> PhoneControlConfig:
@@ -795,7 +825,213 @@ class OutboundClientSimulationTests(unittest.TestCase):
         self.assertNotIn("private response", str(caught.exception))
         self.assertEqual(self.store.get("command-1").state, "uncertain")
 
-    def test_media_upload_resumes_after_lost_chunk_ack(self) -> None:
+    def _video_upload(self, *, command_id="media-command", reply=False, size=64 * 1024 + 123):
+        content = (b"invented video bytes" * (size // 20 + 1))[:size]
+        source = self.root / (command_id + ".mp4")
+        source.write_bytes(content)
+        media = OutboundMediaReference(
+            "blob-video", source.name, "video", "video/mp4", len(content),
+            hashlib.sha256(content).hexdigest(),
+        )
+        command = OutboundMediaCommand(
+            command_id, CREATED_AT, destination(reply=reply), (media,),
+        )
+        return command, source, content
+
+    def _upload_client(self, transport, **kwargs):
+        client = OutboundCommandClient(
+            client_config(), self.store, transport=transport,
+            clock=lambda: 2_000_000_000, **kwargs,
+        )
+        self.addCleanup(client.close)
+        return client
+
+    def test_video_upload_recovers_lost_chunk_ack_for_new_and_reply_once(self) -> None:
+        for reply in (False, True):
+            with self.subTest(reply=reply):
+                command, source, content = self._video_upload(
+                    command_id="video-reply" if reply else "video-new", reply=reply,
+                )
+                transport = InterruptedUploadTransport(["chunk_ack"])
+                client = self._upload_client(transport)
+
+                result = client.submit(command, media_sources={"blob-video": source})
+
+                self.assertEqual(result.state, "sent")
+                self.assertEqual(transport.executions, [command.command_id])
+                self.assertEqual(transport.requests.count("session"), 2)
+                self.assertEqual(transport.requests.count("command"), 1)
+                self.assertEqual(transport.chunk_sizes, [64 * 1024, 123])
+                self.assertEqual(bytes(transport.uploads["upload-blob-video"][1]), content)
+                self.assertEqual(source.read_bytes(), content)
+
+    def test_video_upload_recovers_lost_final_ack_without_reuploading_bytes(self) -> None:
+        command, source, content = self._video_upload(size=123)
+        transport = InterruptedUploadTransport(["chunk_ack"])
+        client = self._upload_client(transport)
+
+        result = client.submit(command, media_sources={"blob-video": source})
+
+        self.assertEqual(result.state, "sent")
+        self.assertEqual(transport.chunk_sizes, [123])
+        self.assertEqual(transport.requests, ["session", "chunk", "session", "command"])
+        self.assertEqual(transport.executions, [command.command_id])
+        self.assertEqual(bytes(transport.uploads["upload-blob-video"][1]), content)
+
+    def test_video_upload_recovers_session_request_and_response_loss(self) -> None:
+        command, source, content = self._video_upload()
+        transport = InterruptedUploadTransport(["session_request", "session_ack"])
+        client = self._upload_client(transport)
+
+        result = client.submit(command, media_sources={"blob-video": source})
+
+        self.assertEqual(result.state, "sent")
+        self.assertEqual(transport.requests.count("session"), 3)
+        self.assertEqual(transport.requests.count("command"), 1)
+        self.assertEqual(bytes(transport.uploads["upload-blob-video"][1]), content)
+
+    def test_cancel_during_upload_recovery_never_submits_or_reopens_session(self) -> None:
+        command, source, _ = self._video_upload()
+        cancelled = threading.Event()
+        transport = InterruptedUploadTransport(["chunk_ack"])
+        transport.on_interrupt = cancelled.set
+        client = self._upload_client(transport)
+
+        with self.assertRaisesRegex(OutboundClientError, "outbound_upload_cancelled"):
+            client.submit(command, media_sources={"blob-video": source}, cancelled=cancelled)
+
+        self.assertEqual(transport.requests, ["session", "chunk"])
+        self.assertEqual(transport.executions, [])
+        self.assertEqual(self.store.get(command.command_id).attempt_count, 0)
+
+    def test_upload_certificate_failure_is_not_retried_and_has_no_private_detail(self) -> None:
+        command, source, _ = self._video_upload()
+        transport = InterruptedUploadTransport(
+            ["session_request"], error_type=ssl.SSLCertVerificationError,
+        )
+        client = self._upload_client(transport)
+
+        with self.assertRaises(OutboundClientError) as caught:
+            client.submit(command, media_sources={"blob-video": source})
+
+        self.assertEqual(caught.exception.code, "outbound_media_tls_failed")
+        self.assertFalse(caught.exception.uncertain)
+        self.assertNotIn("private", str(caught.exception))
+        self.assertEqual(transport.requests, ["session"])
+        self.assertEqual(transport.executions, [])
+        self.assertEqual(self.store.get(command.command_id).attempt_count, 0)
+
+    def test_upload_recovery_rejects_invalid_or_denied_resume_without_another_retry(self) -> None:
+        for status, expected_error in (
+            (200, "outbound_media_response_invalid"),
+            (403, "outbound_media_rejected"),
+        ):
+            with self.subTest(status=status):
+                class RejectedResumeTransport(InterruptedUploadTransport):
+                    def send(self, **kwargs):
+                        response = super().send(**kwargs)
+                        if (kwargs["path"] == OUTBOUND_MEDIA_SESSION_PATH
+                                and self.requests.count("session") == 2):
+                            return OutboundTransportResponse(
+                                status, {"content-type": "application/json"}, b"{}",
+                            )
+                        return response
+
+                command, source, _ = self._video_upload(command_id=f"rejected-{status}")
+                transport = RejectedResumeTransport(["chunk_ack"])
+                client = self._upload_client(transport)
+
+                with self.assertRaisesRegex(OutboundClientError, expected_error):
+                    client.submit(command, media_sources={"blob-video": source})
+
+                self.assertEqual(transport.requests, ["session", "chunk", "session"])
+                self.assertEqual(transport.executions, [])
+                self.assertEqual(self.store.get(command.command_id).attempt_count, 0)
+
+    def test_source_changed_during_recovery_is_rejected_before_command_submission(self) -> None:
+        command, source, content = self._video_upload()
+        transport = InterruptedUploadTransport(["chunk_ack"])
+        before = source.stat()
+        transport.on_interrupt = lambda: os.utime(
+            source, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000),
+        )
+        client = self._upload_client(transport)
+
+        with self.assertRaisesRegex(OutboundClientError, "outbound_media_source_changed"):
+            client.submit(command, media_sources={"blob-video": source})
+
+        self.assertEqual(transport.executions, [])
+        self.assertNotIn("command", transport.requests)
+        self.assertEqual(self.store.get(command.command_id).attempt_count, 0)
+        self.assertEqual(source.read_bytes(), content)
+
+    def test_lost_media_command_ack_stays_uncertain_and_never_retries_execution(self) -> None:
+        command, source, content = self._video_upload()
+        transport = InterruptedUploadTransport([])
+        transport.lose_next_ack = True
+        client = self._upload_client(transport)
+
+        with self.assertRaises(OutboundClientError) as caught:
+            client.submit(command, media_sources={"blob-video": source})
+
+        self.assertTrue(caught.exception.uncertain)
+        self.assertEqual(self.store.get(command.command_id).state, "uncertain")
+        with self.assertRaisesRegex(OutboundClientError, "outbound_status_required"):
+            client.submit(command, media_sources={"blob-video": source})
+        self.assertEqual(client.status(command.command_id).state, "sent")
+        self.assertEqual(transport.requests.count("session"), 1)
+        self.assertEqual(transport.requests.count("command"), 1)
+        self.assertEqual(transport.executions, [command.command_id])
+        self.assertEqual(bytes(transport.uploads["upload-blob-video"][1]), content)
+
+    def test_large_video_real_http_recovers_disconnect_and_submits_once(self) -> None:
+        transport = InterruptedUploadTransport(["chunk_ack", "chunk_ack"])
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self._respond()
+
+            def do_PUT(self):
+                self._respond()
+
+            def _respond(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                try:
+                    response = transport.send(body=body, headers=self.headers, path=self.path)
+                except TimeoutError:
+                    self.close_connection = True
+                    return
+                self.send_response(response.status_code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response.body)))
+                self.end_headers()
+                self.wfile.write(response.body)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(server.shutdown)
+        client = OutboundCommandClient(
+            replace(client_config(), endpoint=f"http://127.0.0.1:{server.server_port}"),
+            self.store, clock=lambda: 2_000_000_000,
+        )
+        self.addCleanup(client.close)
+        command, source, content = self._video_upload(size=8 * 1024 * 1024 + 123)
+
+        result = client.submit(command, media_sources={"blob-video": source})
+
+        self.assertEqual(result.state, "sent")
+        self.assertEqual(transport.executions, [command.command_id])
+        self.assertEqual(transport.requests.count("command"), 1)
+        self.assertEqual(sum(transport.chunk_sizes), len(content))
+        self.assertEqual(bytes(transport.uploads["upload-blob-video"][1]), content)
+
+    def test_media_upload_exhaustion_stays_queued_and_later_resumes_after_lost_ack(self) -> None:
         media_bytes = b"x" * (64 * 1024 + 123)
         media_path = self.root / "invented-video.mp4"
         media_path.write_bytes(media_bytes)
@@ -814,8 +1050,11 @@ class OutboundClientSimulationTests(unittest.TestCase):
                 ),
             ),
         )
-        transport = SimulatedPhoneTransport()
-        transport.lose_next_chunk_ack = True
+        # The first chunk is durable despite its lost ACK. Later connection
+        # failures exhaust automatic recovery; a later explicit call resumes.
+        transport = InterruptedUploadTransport([
+            "chunk_ack", "chunk_request", "chunk_request", "chunk_request",
+        ])
         identifiers = (f"invented-{value}" for value in itertools.count())
         client = OutboundCommandClient(
             client_config(),
@@ -825,11 +1064,14 @@ class OutboundClientSimulationTests(unittest.TestCase):
             identifier_factory=identifiers.__next__,
         )
 
-        with self.assertRaisesRegex(OutboundClientError, "phone_unreachable"):
+        with self.assertRaisesRegex(OutboundClientError, "outbound_media_upload_timeout") as caught:
             client.submit(
                 command, media_sources={"blob-video": media_path}
             )
+        self.assertFalse(caught.exception.uncertain)
         self.assertEqual(self.store.get("media-command").state, "queued")
+        self.assertEqual(self.store.get("media-command").attempt_count, 0)
+        self.assertEqual(transport.requests.count("session"), 4)
         self.assertEqual(transport.executions, [])
 
         result = client.submit(

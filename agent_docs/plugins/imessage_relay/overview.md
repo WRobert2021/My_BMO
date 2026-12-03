@@ -30,8 +30,12 @@ iPhone ChatKit media/composition pipeline confirmed by a second operator probe,
 using native registered-file owner/permission/identity/size/hash checks and
 explicit destination/thread validation. After receiving the update procedure,
 the operator reported a photo sent without error on 2026-12-02. Device/version,
-exact GUID, and recipient receipt were not independently inspected. Video,
-recorded-voice playback, and media-reply acceptance remain pending. Pi console
+exact GUID, and recipient receipt were not independently inspected. Reliable
+video sending, recorded-voice playback, and media-reply acceptance remain
+pending. On 2026-12-03 the operator reported one video accepted by the kiosk and
+received, but repeated new/reply video attempts still failed with phone-
+unreachable while text/photo sends worked. The kiosk now has bounded upload
+recovery; physical verification of that correction remains open. Pi console
 logs during voice testing exposed a wake-word overflow-reset loop. The first
 recovery fix did not restore recording/activation on the Pi. Voice now uses
 the runtime's configured microphone through an exclusive scoped provider,
@@ -105,6 +109,14 @@ authenticated TLS/HMAC client, resumable bounded media upload, and an
 expiring one-shot confirmation gate. It constructs these resources only when
 the plugin and `outbound_enabled` are both true. Setup failure degrades to
 incoming-only operation.
+
+Before command submission, a timeout/disconnect during media upload permits
+three bounded recoveries from the phone's exact durable offset. Fresh signed
+sessions reconcile lost chunk ACKs before more bytes are sent. Cancellation
+interrupts recovery waits; certificate/schema/authentication failures stop
+immediately. Upload failures have distinct content-free timeout/interruption/
+verification wording. Command submission and terminal uncertainty still never
+retry automatically. This kiosk correction requires no phone update.
 
 The phone routes authenticated command, status, media-session, and media-chunk
 requests. It durably reserves each command ID and digest before Apple execution,

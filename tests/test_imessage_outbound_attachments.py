@@ -251,6 +251,19 @@ class AttachmentViewTests(unittest.TestCase):
                 self.view.confirm_outbound.assert_not_called()
         self.assertEqual(len(messages), 7)
 
+    def test_upload_failures_are_distinct_from_phone_offline_and_do_not_resend(self):
+        for code, description in (
+            ("outbound_media_upload_timeout", "timed out"),
+            ("outbound_media_upload_interrupted", "interrupted"),
+            ("outbound_media_tls_failed", "verify the phone"),
+        ):
+            with self.subTest(code=code):
+                self.view.outbound_status_provider = lambda: record("failed", code)
+                message = self.view.payload()["outboundMessage"]
+                self.assertIn(description, message)
+                self.assertIn("Nothing was sent.", message)
+                self.view.confirm_outbound.assert_not_called()
+
     def test_file_selection_and_preview_do_not_prepare_or_send(self):
         self.view.handle_action("relay_choose_attachments", json.dumps([self.photo.as_uri()]))
         self.assertEqual(self.view.payload()["draftAttachments"][0]["media_category"], "photo")

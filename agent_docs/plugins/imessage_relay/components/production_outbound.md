@@ -162,6 +162,18 @@ attachments through a read-only descriptor handoff, preserving private
 cleaned after each request/on startup/removal. Apple's persistence API imports
 the approved bytes; no project code writes Apple's storage directly.
 
+The kiosk permits at most three upload recoveries per attachment after a
+transport timeout/disconnect, waiting 0.25, 0.5, then 1 second. Each recovery
+opens the same command/blob session with fresh request ID/nonce and resumes
+only from its validated durable offset. A lost final chunk ACK can resolve as
+complete without uploading again. The selected source stays open and its final
+identity check remains mandatory. Shutdown interrupts recovery waits.
+Certificate, HTTP rejection, invalid ACK, and source-validation errors stop
+without recovery. Exhausted upload errors remain definite pre-command failures
+and have separate timeout/interruption/verification UI messages. Message
+commands are never replayed by this recovery. Phone protocol/helper/schema
+and configured per-request timeouts are unchanged.
+
 The kiosk selects up to ten supported photos/videos with optional caption or
 records one voice clip up to five minutes, without caption/mixed attachments.
 Record, stop, listen, discard, review, and SEND are explicit. WAV capture and

@@ -73,6 +73,20 @@ Chunk ACKs return the exact next durable offset and `partial` or `complete`.
 The final phone chunk must pass the declared whole-file digest before becoming
 complete. Repeating a session resumes from its durable offset.
 
+Before command submission, the kiosk can recover from a transport timeout or
+disconnect at most three times per blob, with 0.25/0.5/1-second cancellable waits.
+Each recovery creates a fresh signed session request for the same command/blob
+and resumes from the exact returned durable offset; it never blindly replays
+an unacknowledged chunk. A complete session resolves a lost final chunk ACK.
+Certificate verification, rejected requests, malformed/mismatched ACKs, and
+source-integrity failures do not trigger recovery. Exhaustion leaves the kiosk
+command queued with zero command attempts and raises the content-free
+`outbound_media_upload_timeout` or `outbound_media_upload_interrupted` code.
+Certificate verification instead raises `outbound_media_tls_failed` immediately.
+These codes describe pre-command upload failures; command submission and
+post-submission uncertainty/status-only resolution are unchanged. No public
+wire/schema field or phone source/package changes are required.
+
 The operator expanded Stage 13 to recorded voice on 2026-12-01. Candidate
 `0.1.8` production execution is bounded to one recipient and 512 MiB total.
 The kiosk chooses up to ten photos/videos, or records one standalone voice

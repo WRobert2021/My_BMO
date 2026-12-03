@@ -360,3 +360,92 @@ This entry supersedes earlier remaining-work lists/stage meanings above for
 future planning. It records documentation changes only; no source, schema,
 plugin, dependency, or phone deployment changed. Current scopes/gates live in
 `../roadmap.md` and current state in `../progress.md`.
+
+## Verification checkpoint before upload recovery, 2026-12-03
+
+- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. Core request
+  capture/shared-reader/transcription-state changes required the full suite. With
+  `PYTHONDONTWRITEBYTECODE=1`,
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` passed
+  **955 tests, 2 skipped, 10048 subtests** in 23.50s. The optional ignored-
+  snapshot tests remain skipped. No dependency changed.
+- Narrow `tests/test_audio_recorder.py tests/test_audio_input.py
+  tests/test_runtime_voice.py tests/test_speech.py
+  tests/test_imessage_outbound_attachments.py` passed **77 tests, 23 subtests**
+  in 3.40s before the full run. The two selected request-capture regressions
+  failed on the old callback path before implementation. New coverage verifies
+  exact WAV PCM, short initial speech, silence/no-speech, mode timing, sample/
+  wall limits, cancellation/corrupt input/PTT, metadata privacy, and completed
+  capture before one transcription/routing call. No real microphone is used.
+- The earlier complete primary relay run passed **197 tests, 2 skipped,
+  52 subtests** in 10.12s for the native `0.1.12` correction. The current full
+  suite above includes those contracts; no phone runtime change was needed
+  for the subsequent Pi microphone correction.
+- Existing phone `.venv`: CPython 3.9.6; deployed target remains 3.9.9. Last
+  `.venv/bin/python -B -m unittest discover -s tests -q` passed **145 tests**
+  in 2.835s. Runs used local socket access for invented fixtures, never the
+  phone. The native fixture and four metadata-inspector tests passed before
+  full verification.
+- Narrow checks ran before full suites. Coverage includes shared audio wire
+  bytes, durable reservation/replay/lost results, real local descriptor passing,
+  invented native import/message/reply/voice/video/timeout paths, exact joined
+  evidence, schema migration/rollback, staging expiry/capacity, cancellation,
+  source integrity, recorder lifecycle, and real QML controls/GUI-thread routing.
+  A native retained-handle leak was caught with a weak-reference check and fixed
+  using typed ARC alloc/init; the original new-text path was preserved.
+- Package `0.1.12` built with existing Theos/ldid for arm64 and arm64e. Build
+  outputs, module cache, and staging stayed under the task's `/tmp` directory.
+  No external dependency was added/upgraded/removed. UniformTypeIdentifiers is
+  a system framework compatible with the existing iOS 15 minimum. ChatKit is
+  dynamically loaded only for media; its selected APIs were confirmed on the
+  operator's iOS 15.1 phone. No Raspberry Pi dependency changed.
+- The current kiosk composer/voice/review were rendered/inspected at 800x420
+  with invented content. QML checks cover provider absence, starting/stopping,
+  ready/re-record/listen, review, and explicit send actions; photo/voice controls
+  fit. Capture uses fake devices/PCM in tests; synthetic WAV-to-Opus-CAF encoding was
+  exercised with the installed ffmpeg. Primary tests include
+  `tests/test_imessage_outbound_attachments.py` and its QML probe, existing
+  outbound/runtime contracts, and phone `tests/test_springboard_attachments.py`
+  plus `tests/native_attachments.m`.
+- Current logs: `/tmp/be_more_adaptive_full_20261202.log`,
+  `/tmp/be_more_adaptive_focused_20261202.log`, and
+  `/tmp/be_more_adaptive_before_20261202.log` (expected old-path failures).
+  Earlier buffering logs use `/tmp/be_more_input_buffer_*_20261202.log` and
+  handoff logs use `/tmp/be_more_shared_microphone_*_20261202.log`;
+  native checks use `/tmp/be_more_registered_media_*_20261202.log`. Prior
+  checks/failures remain in the earlier entries of this history.
+
+## Intermittent video uploads and kiosk recovery candidate, 2026-12-03
+
+The operator recorded a Pi Camera Module 3 Wide/USB-microphone test clip.
+Original playback had late audio and a trailing audio-only interval. The
+revised manual command used input-rate audio (`--audio-samplerate 0`),
+`--low-latency`, and an FFmpeg `-c copy -shortest` remux into `~/Videos/bmo`.
+The operator reported local sync corrected; the individual cause was not
+isolated and this did not modify BMO's runtime recorder.
+
+New/reply video attempts then intermittently showed phone-unreachable after
+about 13 seconds, while text/photo sends still worked. One later video
+showed accepted/success on the kiosk and reached the recipient, but repeated
+video attempts failed again. Exact installed helper/GUID/thread/playback
+details and the live transport exception were not independently inspected.
+
+Source inspection identified immediate upload abort on a timeout/disconnect
+despite existing durable session resume support. The old behavior failed the
+new lost-ACK/new/reply and distinct-error regression subtests. The kiosk now
+allows three pre-command upload recoveries with cancellable 0.25/0.5/1-second
+waits. Each fresh signed session reconciles the exact durable offset; no
+unacknowledged chunk or message command is blindly replayed. Certificate,
+HTTP/schema/ACK, and source-integrity failures stop. Upload timeout, interruption,
+and certificate verification have distinct content-free errors. Source identity
+checks and terminal post-submission uncertainty remain mandatory. Per-request
+timeouts, wire/schema, private configuration, and all phone source/native
+packages are unchanged. No actual phone connection/deployment/send occurred.
+
+Final focused checks passed 68 tests/36 subtests in 8.60s. The complete BMO
+suite passed 965 tests/2 unchanged optional skips/10055 subtests in 29.87s.
+An independent local TLS check against the real phone HTTP application used
+invented 8 MiB bytes and a non-Apple executor: two lost durable chunk ACKs
+recovered to one execution. All state/certificates/bytes were temporary and
+cleaned. The exact device failure and updated-device reliability/playback
+remain unverified. Current state/gates are in `../progress.md`.
