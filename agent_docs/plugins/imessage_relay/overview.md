@@ -30,12 +30,12 @@ iPhone ChatKit media/composition pipeline confirmed by a second operator probe,
 using native registered-file owner/permission/identity/size/hash checks and
 explicit destination/thread validation. After receiving the update procedure,
 the operator reported a photo sent without error on 2026-12-02. Device/version,
-exact GUID, and recipient receipt were not independently inspected. Reliable
-video sending, recorded-voice playback, and media-reply acceptance remain
-pending. On 2026-12-03 the operator reported one video accepted by the kiosk and
-received, but repeated new/reply video attempts still failed with phone-
-unreachable while text/photo sends worked. The kiosk now has bounded upload
-recovery; physical verification of that correction remains open. Pi console
+exact GUID, and recipient receipt were not independently inspected. The kiosk
+later gained bounded upload recovery after intermittent video failures. On
+2026-12-03 the operator reported videos now sending, closing the reported
+video-send blocker. Recipient playback/duration/sync, exact media-reply
+placement, and the remaining device failure matrix still need acceptance. Pi
+console
 logs during voice testing exposed a wake-word overflow-reset loop. The first
 recovery fix did not restore recording/activation on the Pi. Voice now uses
 the runtime's configured microphone through an exclusive scoped provider,
@@ -45,8 +45,9 @@ input diagnostics. A later stopped-BMO Pi comparison confirmed that explicit
 250 ms blocking input removed overflows in both short wake/voice trials; the
 current capture uses those settings with host-selected blocks. The operator
 subsequently reported recorded-audio sending and Hey BMO activation working.
-Recipient voice playback/duration, video, media replies, and long-running Pi
-verification remain open. Ordinary request capture then remained LISTENING for
+Recipient voice playback/duration, received video sound/sync, media-reply
+placement, and long-running Pi verification remain open. Ordinary request
+capture then remained LISTENING for
 the operator's roughly ten-second observation. That older core callback path
 now shares the buffered reader, with sample/elapsed bounds and a visible
 Transcribing state. On 2026-12-03 the operator reported that fix working; the
@@ -245,8 +246,9 @@ and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
 the operator subsequently reported photo sending without error after the
 `0.1.12` procedure and recorded audio sending after the buffered-microphone
-update. Wake activation also passed by operator report/log. Stage 13 video,
-recipient voice playback/duration, and media-reply acceptance remain open.
+update. Wake activation also passed by operator report/log. Video sending was
+subsequently reported working on 2026-12-03. Recipient video/voice playback and
+exact media-reply placement remain open.
 Ordinary request capture after wake was also reported fixed on 2026-12-03.
 Stage 13 now ends after its remaining text/media acceptance and device checks;
 native/UI reaction add/remove moves to Stage 16. Stage 14 will add sender-based

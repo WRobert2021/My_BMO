@@ -449,3 +449,18 @@ invented 8 MiB bytes and a non-Apple executor: two lost durable chunk ACKs
 recovered to one execution. All state/certificates/bytes were temporary and
 cleaned. The exact device failure and updated-device reliability/playback
 remain unverified. Current state/gates are in `../progress.md`.
+
+## Video sending reported working, 2026-12-03
+
+The operator subsequently reported videos now sending and asked to move on
+from the video diagnosis. This closes the reported video-send blocker by
+operator acceptance. Exact installed versions, new/reply coverage, GUIDs,
+recipient playback/sync, and original-message reply placement were not
+independently inspected. No further diagnostic, live phone action, or runtime
+change is required merely to record that report.
+
+Next are attachment-reply placement and received video/voice playback, followed
+by the applicable duplicate/lost-response/restart/offline/failure-isolation/
+cancellation/cleanup and terminal-uncertainty matrix. Stage 13 remains open;
+Stage 14 sender conversations follows its acceptance. This entry updates
+documentation only; the preceding runtime test results were not rerun.

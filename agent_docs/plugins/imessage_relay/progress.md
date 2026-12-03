@@ -1,13 +1,13 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: Stage 13 intermittent video uploads; kiosk recovery candidate
-state: stage_13_video_upload_reliability_open_reactions_deferred_to_16
-next_action: Update/restart the kiosk and verify reviewed new/reply video uploads and recipient playback with the bounded upload-recovery candidate. Then finish native media-reply placement, recipient voice playback/duration, and the applicable text/media failure/cleanup matrix. Reactions remain Stage 16; Stages 14–17 remain future implementation gates.
+current_chapter: Stage 13 attachment replies, recipient playback, and final acceptance
+state: stage_13_video_sending_reported_working_acceptance_matrix_open
+next_action: Verify photo/video/recorded-voice replies reference the exact original message on the recipient device, then confirm video sound/sync and full voice playback/duration. Finish the applicable text/media duplicate/lost-response/restart/offline/failure-isolation/cancellation/cleanup matrix before closing Stage 13. Reactions remain Stage 16; Stages 14–17 remain future implementation gates.
 last_verified: 2026-12-03
 last_physical_acceptance: 2026-12-03
-physical_acceptance_provenance: operator reports one video accepted by the kiosk and received, alongside earlier photo/recorded-audio and voice-runtime acceptance; repeated video failures remain open; no independent new GUID/recipient playback audit; full earlier new-text evidence is 2026-10-02
-last_operator_report: 2026-12-03, local Pi camera/microphone test clip sync corrected. New and reply video sends intermittently show phone-unreachable after about 13 seconds; text/photo still succeed. One later video showed accepted/success and reached the recipient, but subsequent video attempts failed again.
+physical_acceptance_provenance: operator now reports videos sending, alongside earlier text/reply/photo/recorded-audio and voice-runtime acceptance; no independent new GUID/thread/recipient playback audit; full earlier new-text evidence is 2026-10-02
+last_operator_report: 2026-12-03, videos are now sending; move on from the video failure diagnosis. This closes the reported video-send blocker. Exact new/reply coverage, installed versions, recipient playback/sync, and media-reply placement were not detailed.
 device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media/composition/conversation methods and signatures on 2026-12-02
 
 ## Stage index
@@ -20,7 +20,7 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies/photo/recorded-audio working by report; one video accepted/received, intermittent video uploads under investigation; playback/media-reply/failure checks remain; reactions deferred |
+| 13 | in progress | text/replies/photo/video/recorded-audio sends reported working; recipient playback, media-reply placement, and applicable failure/cleanup checks remain; reactions deferred |
 | 14 | planned | one sender-based conversation with retained incoming/outgoing history; future implementation |
 | 15 | planned | independent Address Book BMO menu app/plugin; optional neutral name lookup for relay |
 | 16 | planned | native/UI outbound reaction add/remove for exact source-message parts |
@@ -45,6 +45,9 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 - On 2026-12-03 the operator reported the ordinary request-capture correction
   working. This closes the reported post-wake recording blocker without
   claiming a new independent device trace or full stability matrix.
+- Later on 2026-12-03 the operator reported videos now sending and moved on
+  from the video diagnosis. This accepts reported video sending; exact media-
+  reply placement, recipient playback/sync, and the final matrix remain open.
 - Deployment, lookup correction, earlier checks, and retired experiments are in
   [Stage 13 history](history/stage_13.md). The current implementation does not
   reuse any consumed physical-send authorization.
@@ -93,18 +96,15 @@ written Stage 13 scope to recorded voice.
   service startup still text-preflights independently so optional media failure
   cannot stop accepted text or incoming delivery.
 
-## Current kiosk upload recovery candidate
+## Kiosk upload recovery
 
-One accepted/received video proves the path can work; repeated new/reply
-uploads still failed after about 13 seconds while text/photo worked. The exact
-live transport exception is unknown. An 8 MiB local TLS upload passed before
-the change; invented lost-response tests reproduced the abort/error wording.
-The kiosk now permits three cancellable upload recoveries per blob, always
-reopening the same signed session and resuming at its exact durable offset.
-Certificate/ACK/authentication/source failures do not retry. Exhausted uploads
-show specific timeout/interruption/verification wording. Command execution
-still has one attempt and terminal uncertainty. Only kiosk code changed; keep
-the installed phone/helper. Updated-device reliability/playback remain open.
+The kiosk permits three cancellable upload recoveries per blob, reopening the
+same signed session and resuming at its exact durable offset. Certificate/ACK/
+authentication/source failures stop; exhausted uploads have specific errors.
+Command execution retains one attempt and terminal uncertainty. The operator
+now reports videos sending, closing that reported blocker. The exact former
+transport failure and installed versions were not independently established.
+Earlier failures and candidate checks are in [history](history/stage_13.md).
 
 ## Current registered-file validation
 
@@ -140,19 +140,19 @@ the installed phone/helper. Updated-device reliability/playback remain open.
 - ChatKit APIs/call shapes, owned mobile cache lifecycle, public wire/schema 2,
   four phone Python files remained unchanged by that native correction. The API
   signatures were operator-verified on iOS 15.1. Photo success is now operator-
-  reported, as is recorded-audio sending; video/playback/media-reply gates remain open. Prior candidate history
-  is opt-in below.
+  reported, as are recorded-audio and now video sending. Recipient playback/
+  sync and media-reply placement remain open. Prior candidate history is opt-in
+  below.
 
 ## Remaining Stage 13 work
 
 - **Scope revision:** outbound reaction add/remove is deferred to Stage 16 and
   does not block Stage 13. Existing protocol/state scaffolding and incoming
   tapbacks are retained; no runtime behavior changed for this planning update.
-- **Video reliability blocker:** one video was accepted/received, but repeated
-  new/reply video uploads failed. Deploy/verify the kiosk-only recovery candidate
-  and check received video/audio/sync. Correct media-reply placement and
-  recipient voice playback/duration remain open. New photo and recorded-audio
-  sending are already operator-reported working.
+- **Attachment replies and recipient playback:** confirm photo/video/recorded-
+  voice replies reference the exact original message, received videos play
+  fully with sound in sync, and received voice clips play for their full
+  duration. Basic photo/video/recorded-audio sends are operator-reported working.
 - **Final applicable-path matrix:** duplicate/lost-response/restart/offline,
   failure isolation, cancellation/cleanup, and terminal uncertainty. Local
   coverage already passes; remaining real-device text/reply/media cases
@@ -166,8 +166,9 @@ the installed phone/helper. Updated-device reliability/playback remain open.
 ## Deployment, cleanup, and remaining gates
 
 - The current upload-recovery correction is kiosk-only (`outbound/media.py`
-  and `bmo/qt/views/imessage_relay.py`). Update the BMO checkout and restart;
-  no phone Python/native package or private configuration update is required.
+  and `bmo/qt/views/imessage_relay.py`); no phone Python/native package or
+  private configuration change was involved. The latest video-send report is
+  working; recording this acceptance requires no deployment.
 - The initial `0.1.8` source installation is `launcher.py`,
   `springboard_outbound.py`, `outbound_protocol.py`, and `outbound_state.py`.
   `native_sender/ATTACHMENTS.md` owns that baseline/schema-aware rollback.
@@ -196,8 +197,8 @@ the installed phone/helper. Updated-device reliability/playback remain open.
   was removed previously; phone cleanup has not been reported complete.
 - No live phone access, deployment, microphone recording, physical send, or
   recipient playback was performed by this implementation. Device preflight,
-  real Pi touch/capture/audio, photo recipient evidence, video/voice delivery and media-reply thread
-  placement require operator verification. Stage 13 remains open.
+  real Pi touch/capture/audio, recipient media playback/sync, and media-reply
+  thread placement require operator verification. Stage 13 remains open.
 - After Stage 13 acceptance, Stage 14 is the planned sender-conversation UI;
   Stage 15 owns the independent Address Book, Stage 16 outbound reactions, and
   Stage 17 the former polish work. The [roadmap](roadmap.md) defines their gates.
@@ -225,8 +226,11 @@ the installed phone/helper. Updated-device reliability/playback remain open.
   was performed. Last standalone phone suite remains **145 tests**; the helper
   was not rebuilt for this kiosk correction. Earlier native, UI, shared-
   microphone, and request-capture checks are in [history](history/stage_13.md).
-  Device reliability/recipient playback remain operator checks; local tests
-  do not establish the exact live transport failure.
+  Recipient playback/threading and the full device failure matrix remain
+  operator checks; local tests do not establish the former transport failure.
+- The latest acceptance update changes documentation only. Runtime suites
+  were not rerun; relative documentation links and `git diff --check` were
+  checked for this update.
 
 ## Issue-list and continuation notes
 
