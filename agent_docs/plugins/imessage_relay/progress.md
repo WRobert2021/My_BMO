@@ -1,13 +1,13 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: Pi-confirmed blocking-input buffering correction
-state: input_buffer_correction_locally_verified_bmo_pi_retest_pending
-next_action: On the already updated shared-microphone kiosk, copy bmo/audio_input.py and bmo/speech.py, preserve wakeword.onnx, and restart BMO. Verify Input buffering logs show 250 ms requested/actual; test Hey BMO, then record/STOP/LISTEN and wake resume. Collect buffering/Wake input summaries if failure persists. No iPhone/dependency update. Video/voice/media-reply gates and reactions remain open.
+current_chapter: voice sending and wake accepted by report; ordinary request capture correction
+state: adaptive_pcm_capture_locally_verified_pi_retest_pending
+next_action: On the current kiosk, copy bmo/audio.py, bmo/audio_input.py, and bmo/runtime_voice.py together and restart. Say a short request after Hey BMO, then stay quiet; expect adaptive buffering/level/completion logs and Transcribing state. Capture uses 1.5 s silence and adaptive 30 s sample/elapsed caps. No iPhone/dependency/model update. Recipient voice playback/duration, video, media replies, and reactions remain open.
 last_verified: 2026-12-02
 last_physical_acceptance: 2026-12-02
-physical_acceptance_provenance: operator reported photo sent without error after 0.1.12 procedure; exact installed version/GUID/recipient receipt not independently inspected; full earlier new-text evidence is 2026-10-02
-last_operator_report: 2026-12-02, BMO still overflows and recording reports interrupted; wake diagnostic shows 1280 frames/16000 Hz, peak 671, max score 0.0008, max inference 5.2 ms. Stopped-BMO probe: current wake actual 80 ms, 32 reads/2 overflows; proposed wake 250 ms, 37/0; proposed voice 250 ms, 58/0.
+physical_acceptance_provenance: operator reports photo plus recorded-audio send success and Hey BMO activation; exact native GUID/recipient receipt/playback not independently inspected; full earlier new-text evidence is 2026-10-02
+last_operator_report: 2026-12-02, relay records/sends audio and Hey BMO wakes at score 0.82; wake/voice negotiate 250 ms. Ordinary request remains LISTENING at Recording (Adaptive) during roughly ten seconds; transcription was not reached in the supplied log.
 device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media/composition/conversation methods and signatures on 2026-12-02
 
 ## Stage index
@@ -20,7 +20,7 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies and photo success reported as below; shared mic/recorder plus Pi-confirmed buffering correction; BMO wake/voice retest pending; video/voice/media-reply gates and reactions remain open |
+| 13 | in progress | text/replies, photo and recorded-audio send success reported; wake activation works; core adaptive request retest pending; video/playback/media-reply gates and reactions remain open |
 | 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
 
 ## Accepted baseline
@@ -35,6 +35,10 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
   operator reported a picture sent without error on 2026-12-02. This records
   reported photo functionality; exact installed version, outgoing GUID, phone
   history, and recipient receipt were not independently inspected.
+- After the 250 ms buffering correction, the operator reported recorded-audio
+  sending and Hey BMO activation working. The supplied log confirms native-rate
+  voice capture and wake score 0.82, then entry into core adaptive recording.
+  Recipient playback/duration and media-reply placement were not audited.
 - Deployment, lookup correction, earlier checks, and retired experiments are in
   [Stage 13 history](history/stage_13.md). The current implementation does not
   reuse any consumed physical-send authorization.
@@ -52,8 +56,9 @@ written Stage 13 scope to recorded voice.
   bounded to five minutes and sent alone without a caption. The plugin owns
   the explicit capture worker and private WAV; a neutral runtime provider uses
   the configured input exclusively. Duration comes from captured samples,
-  and the existing ffmpeg/libopus encoder converts WAV to Opus CAF. Audible Pi
-  recording and iPhone voice playback/duration remain unverified.
+  and the existing ffmpeg/libopus encoder converts WAV to Opus CAF. Recording/
+  send success is now operator-reported; recipient playback/duration remains
+  unverified.
 - Cancellable background preparation hashes exact bytes. No upload/send occurs
   before the one-shot SEND confirmation. Generated voice files are cleaned;
   selected originals are preserved. A completed preparation notification cannot
@@ -115,34 +120,32 @@ written Stage 13 scope to recorded voice.
 - ChatKit APIs/call shapes, owned mobile cache lifecycle, public wire/schema 2,
   four phone Python files remained unchanged by that native correction. The API
   signatures were operator-verified on iOS 15.1. Photo success is now operator-
-  reported; video/voice/media-reply gates remain open. Prior candidate history
+  reported, as is recorded-audio sending; video/playback/media-reply gates remain open. Prior candidate history
   is opt-in below.
 
-## Current Pi input buffering correction
+## Current ordinary-request capture correction
 
-- The shared configured-microphone provider and sample-count recorder are
-  installed far enough to report actual `microphone_input_overflow`; wake
-  listening also still overflows. Correct 80 ms model chunks and 5.2 ms maximum
-  inference in the first diagnostic distinguish this from the old short-window
-  bug. Peak/score cover only that short window, not all subsequent speech.
-- The operator's three roughly three-second stopped-BMO trials measured current
-  wake at 80 ms actual latency/2 overflows, proposed wake at 250 ms/0 overflows,
-  and proposed voice at 250 ms/0 overflows. The device accepted the settings.
-  This is raw-device buffering evidence, not BMO/recipient acceptance.
-- Wake and feature voice now request numeric 0.25 s latency and primary host-
-  selected block sizing. The wake's 1024-read fallback retains the numeric
-  request and full 1280-sample accumulation; 50 ms voice reads and five-minute
-  sample-count finalization remain. Actual overflow/incomplete/silent media
-  rejection, device exclusivity, cancellation, cleanup, and no-auto-send remain.
-- `Input buffering` logs report only owner, requested/actual timing, rate, and
-  read frames. They verify runtime negotiation without audio/device/model paths;
-  diagnostic failure is isolated. Trained model, threshold, voice encoding,
-  phone package/protocol, and dependencies are unchanged.
-- Only audio_input.py and speech.py need recopying on the current kiosk. The
-  earlier eight-file foundation remains required for first installation; the
-  [capture/update checklist](../../shared/microphone_capture.md) covers both.
-  BMO wake recognition, recording audibility/playback, and long-running driver
-  behavior remain physical checks. Earlier microphone work is in history.
+- Wake and recorded-message capture now work by operator report/log. The new
+  stop is the separate core `AudioRecorder` path, before Whisper. Ten seconds
+  alone does not establish a hang: the old fixed energy gate could wait 30 s
+  with continued sound; callback-count timing could wait indefinitely if
+  callbacks stopped. No RMS/endpoint data for that attempt was supplied.
+- Core adaptive/PTT recording now shares `open_pcm_input` with feature capture:
+  configured device, buffered mono int16, owner-thread close, and cancellation/
+  data-gap checks. No legacy callback, global stop, startup sleep, or initial
+  speech discard. The existing silence threshold stays 0.006; sample counts
+  measure 1.5 s quiet and preserve mode initial silence. Adaptive recording has
+  30 s sample/elapsed bounds checked between reads. PTT still ends on release.
+- One `Adaptive input` snapshot and a `Capture complete` summary expose only
+  counts, RMS levels, and end reason. Valid WAV bytes/rate are preserved;
+  cancelled/interrupted data never reaches Whisper. THINKING/`Transcribing...`
+  is set after capture closes, before transcription; empty-result retry remains.
+- Tests cover short initial speech, silence/no-speech, continuous sound, slow
+  input, corrupt/gapped input, cancellation/PTT, and real-recorder-to-runtime
+  routing with invented PCM. No physical microphone was accessed by tools.
+  Native read/open hangs and actual Pi request processing remain unverified.
+  The [capture/update guide](../../shared/microphone_capture.md) lists the
+  current three-file update. Phone protocol/package and dependencies are unchanged.
 
 ## Deployment, cleanup, and remaining gates
 
@@ -182,20 +185,20 @@ written Stage 13 scope to recorded voice.
 
 ## Verification
 
-- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. The shared
-  shared blocking-input change required the full suite. With
+- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. Core request
+  capture/shared-reader/transcription-state changes required the full suite. With
   `PYTHONDONTWRITEBYTECODE=1`,
   `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` passed
-  **943 tests, 2 skipped, 10046 subtests** in 23.37s. The optional ignored-
+  **955 tests, 2 skipped, 10048 subtests** in 23.50s. The optional ignored-
   snapshot tests remain skipped. No dependency changed.
-- Narrow `tests/test_audio_input.py tests/test_speech.py
-  tests/test_imessage_outbound_attachments.py` passed **58 tests, 21 subtests**
-  in 3.24s before the full run. Both new synthetic scheduling-pause regressions
-  failed against the old buffering (**2 expected failures**) before the change.
-  Tests retain true-overflow rejection and cover fallback accumulation,
-  negotiated latency metadata/privacy, and diagnostic failure isolation.
-  The earlier handoff checkpoint, restricted-loopback reruns, and overflow-only
-  tests are historical; the current full run used local fixture socket access.
+- Narrow `tests/test_audio_recorder.py tests/test_audio_input.py
+  tests/test_runtime_voice.py tests/test_speech.py
+  tests/test_imessage_outbound_attachments.py` passed **77 tests, 23 subtests**
+  in 3.40s before the full run. The two selected request-capture regressions
+  failed on the old callback path before implementation. New coverage verifies
+  exact WAV PCM, short initial speech, silence/no-speech, mode timing, sample/
+  wall limits, cancellation/corrupt input/PTT, metadata privacy, and completed
+  capture before one transcription/routing call. No real microphone is used.
 - The earlier complete primary relay run passed **197 tests, 2 skipped,
   52 subtests** in 10.12s for the native `0.1.12` correction. The current full
   suite above includes those contracts; no phone runtime change was needed
@@ -226,10 +229,11 @@ written Stage 13 scope to recorded voice.
   `tests/test_imessage_outbound_attachments.py` and its QML probe, existing
   outbound/runtime contracts, and phone `tests/test_springboard_attachments.py`
   plus `tests/native_attachments.m`.
-- Current logs: `/tmp/be_more_input_buffer_full_20261202.log`,
-  `/tmp/be_more_input_buffer_focused_20261202.log`, and
-  `/tmp/be_more_input_buffer_before_20261202.log` (expected old-setting failures).
-  Earlier handoff logs use `/tmp/be_more_shared_microphone_*_20261202.log`;
+- Current logs: `/tmp/be_more_adaptive_full_20261202.log`,
+  `/tmp/be_more_adaptive_focused_20261202.log`, and
+  `/tmp/be_more_adaptive_before_20261202.log` (expected old-path failures).
+  Earlier buffering logs use `/tmp/be_more_input_buffer_*_20261202.log` and
+  handoff logs use `/tmp/be_more_shared_microphone_*_20261202.log`;
   native checks use `/tmp/be_more_registered_media_*_20261202.log`. Prior
   checks/failures remain in [Stage 13 history](history/stage_13.md).
 

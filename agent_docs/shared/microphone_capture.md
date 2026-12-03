@@ -56,20 +56,54 @@ while retaining the same numeric latency rather than reverting to `"high"`.
 Genuine overflow/incomplete blocks still fail recording; no lost samples are
 silently accepted or replaced. A larger buffer can increase input latency.
 
+`open_pcm_input(input_device, sample_rate, cancelled=None, *, owner)` is the
+neutral reader used by both the provider and core `AudioRecorder`. The caller
+owns the lease and worker; this helper only opens/closes the buffered mono
+int16 stream, checks cancellation/data loss, and reports negotiated timing.
+Features continue to receive only their scoped provider. This consolidates
+adaptive/PTT request recording with the path proven by voice-message capture.
+It does not start a callback, worker, or device at import time.
+
 `report_input_buffering(stream, *, owner, sample_rate, read_frames)` reports one
 bounded `[AUDIO] Input buffering: {...}` line per opened stream. It includes
-only owner (`wake`/`voice`), requested/negotiated latency, rate, and read size.
+only owner (`wake`/`voice`/`adaptive`/`ptt`), requested/negotiated latency, rate,
+and read size.
 Unavailable negotiated latency is null; inspection/output errors do not fail
 capture. This verifies the backend actually applied the request without exposing
 device paths, model files, or audio.
 
 Imports, provider construction, and menu metadata start no capture or worker.
 The provider is optional and independent of every plugin. Primary coverage:
-`tests/test_audio_input.py`, relay recorder/view lifecycle in
+`tests/test_audio_input.py`, core request capture in `tests/test_audio_recorder.py`
+and `tests/test_runtime_voice.py`, relay recorder/view lifecycle in
 `tests/test_imessage_outbound_attachments.py`, feature plumbing in
 `tests/test_imessage_runtime.py`, and `tests/imessage_attachment_qml_probe.py`.
 
 ## Current consumer and Pi check
+
+After installing buffering, the operator reported voice recording/sending and
+Hey BMO activation working. The remaining log stops at `Recording (Adaptive)`
+without reaching transcription after an observation of roughly ten seconds.
+That alone does not prove a permanent hang: constant sound above the fixed
+silence threshold can hold adaptive capture open to its 30 s limit. The older
+callback path also counted callbacks for all timing, ignored initial speech,
+and had no elapsed-time deadline if callbacks stopped.
+
+Current adaptive/PTT capture uses the same buffered reader as voice messages.
+It counts silence in samples, preserves speech from the first block, removes
+startup sleeps/global stop, and checks the adaptive 30 s wall/sample limits
+between reads. It preserves mode initial silence and PTT release semantics.
+Gaps/cancellation fail before transcription; valid PCM bytes/rate are preserved.
+Whisper's THINKING/`Transcribing...` state is set after capture closes.
+
+On the current kiosk, this request-capture update requires `bmo/audio.py`,
+`bmo/audio_input.py`, and `bmo/runtime_voice.py` together, followed by a restart.
+Say a short harmless request after wake and stay quiet. Expected progress is
+`Input buffering` with owner `adaptive`, one `Adaptive input` level snapshot,
+`Capture complete` with reason `silence`, then `Transcribing...`. If capture
+stays open, collect those metadata lines; do not share private WAVs or archives.
+`limit`/`deadline` can indicate continued sound, while `no_speech` means nothing
+crossed the unchanged RMS threshold. Driver hangs are not masked by the deadline.
 
 The 2026-12-02 operator comparison, with BMO stopped, measured current wake
 settings at 80 ms actual latency with 32 reads/2 overflows in roughly three
@@ -80,11 +114,10 @@ recording/playback inside BMO, or long-running acceptance. The earlier diagnosti
 showed correct 1280-sample model input and 5.2 ms maximum inference over its
 first 25 chunks; a phrase/threshold change is not justified by the overflow.
 
-On an already updated kiosk with the shared microphone implementation, this
-buffering correction requires only `bmo/audio_input.py` and `bmo/speech.py`,
-followed by restarting BMO. Keep the existing trained model. No phone or
-dependency update is needed. New stream logs should report 250 ms requested/
-actual latency; collect them if overflows persist.
+The earlier buffering-only correction used `bmo/audio_input.py` and
+`bmo/speech.py`; it is included in the current source. Keep the existing trained
+model. No phone or dependency update is needed. Stream logs should report
+250 ms requested/actual latency; collect them if overflows persist.
 
 Relay `outbound/voice.py` owns its explicit recording worker and private WAV
 (directory 0700, file 0600). It calculates duration from captured samples,
@@ -96,11 +129,12 @@ QAudioInput/QMediaRecorder. The existing ffmpeg step still converts WAV to
 Opus CAF; the phone protocol/package is unchanged.
 
 For the initial shared-microphone installation, update the complete kiosk code
-and restart BMO. That foundation spans eight runtime/
+and restart BMO. All microphone corrections together span ten runtime/
 UI files: `bmo/audio_input.py`, `bmo/features/contracts.py`, `bmo/runtime.py`,
 `bmo/speech.py`, `bmo/features/imessage_relay/feature.py`,
 `bmo/features/imessage_relay/outbound/voice.py`,
-`bmo/qt/views/imessage_relay.py`, and `bmo/qt/qml/IMessageRelayView.qml`.
+`bmo/qt/views/imessage_relay.py`, `bmo/qt/qml/IMessageRelayView.qml`,
+`bmo/audio.py`, and `bmo/runtime_voice.py`.
 Updating only `speech.py` is insufficient. No dependency or iPhone update is
 required. Keep the existing trained `wakeword.onnx` when updating code.
 
@@ -129,4 +163,5 @@ The explicit blocking-I/O headroom follows
 numeric latency and host block settings are documented by
 [sounddevice](https://python-sounddevice.readthedocs.io/en/latest/api/streams.html).
 Local validation uses invented PCM and fake devices. Pi microphone audibility,
-wake recognition, and recipient voice playback remain physical checks.
+continued wake recognition, recipient playback, and ordinary request capture/
+transcription remain physical checks beyond the reported voice-send/wake success.

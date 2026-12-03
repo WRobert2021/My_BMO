@@ -19,8 +19,10 @@ uses iPhone ChatKit media/composition APIs separately confirmed on iOS 15.1.
 It verifies native registered-file identity and approved bytes instead of
 requiring the presumed permanent-store directory. After the update procedure,
 the operator reported a photo sent without error on 2026-12-02. Exact device/
-version/GUID/recipient evidence was not independently rechecked. Video, voice,
-and media-reply acceptance remain open. Groups and reactions still fail before
+version/GUID/recipient evidence was not independently rechecked. On 2026-12-02
+the operator also reported recorded-audio sending working after the Pi input
+buffer correction. Recipient voice playback/duration, video, and media-reply
+acceptance remain open. Groups and reactions still fail before
 native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
@@ -330,6 +332,7 @@ operator-requested photo/video/recorded-voice paths and passes local tests and
 the native build. Phone-project `native_sender/ATTACHMENTS.md` owns the frozen
 update snapshot, guarded installation/preflight, schema-aware rollback, and
 cleanup. The later `0.1.12` registered-file update was followed by operator-
-reported photo success. Real Pi voice audibility/playback, video, and media-
-reply placement remain unverified. Reaction add/remove is the remaining
+reported photo success, followed by recorded-audio send success after the Pi
+capture fix. Recipient voice playback/duration, video, and media-reply placement
+remain unverified. Reaction add/remove is the remaining
 implementation afterward.

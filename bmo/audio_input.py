@@ -91,6 +91,22 @@ class _PCMInput:
         return data
 
 
+@contextmanager
+def open_pcm_input(input_device: int | None, sample_rate: int, cancelled=None, *, owner: str):
+    """Open buffered PCM under a caller-owned device lease, on its worker."""
+    cancellation = InputCancellation(cancelled)
+    if cancellation.is_set():
+        raise MicrophoneError("microphone_cancelled")
+    import sounddevice as sd
+
+    with sd.RawInputStream(device=input_device, samplerate=sample_rate,
+                           channels=1, dtype="int16", blocksize=0,
+                           latency=BLOCKING_INPUT_LATENCY_SECONDS) as stream:
+        report_input_buffering(stream, owner=owner, sample_rate=sample_rate,
+                               read_frames=max(1, sample_rate // 20))
+        yield _PCMInput(stream, sample_rate, cancellation)
+
+
 class MicrophoneCoordinator:
     """Yield runtime input to one explicit capture, then resume it on release."""
 
@@ -131,17 +147,12 @@ class MicrophoneCoordinator:
             if cancellation.is_set():
                 raise MicrophoneError("microphone_cancelled")
             from bmo.audio import choose_input_samplerate
-            import sounddevice as sd
 
             sample_rate = choose_input_samplerate(self._device, self._preferred_rate)
             if cancellation.is_set():
                 raise MicrophoneError("microphone_cancelled")
-            with sd.RawInputStream(device=self._device, samplerate=sample_rate,
-                                   channels=1, dtype="int16",
-                                   blocksize=0, latency=BLOCKING_INPUT_LATENCY_SECONDS) as stream:
-                report_input_buffering(stream, owner="voice", sample_rate=sample_rate,
-                                       read_frames=max(1, sample_rate // 20))
-                yield _PCMInput(stream, sample_rate, cancellation)
+            with open_pcm_input(self._device, sample_rate, cancellation, owner="voice") as stream:
+                yield stream
         finally:
             if acquired:
                 self._device_lock.release()

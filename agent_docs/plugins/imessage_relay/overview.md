@@ -39,8 +39,13 @@ with sample-count duration and cooperative wake resumption. Wake inference
 retains its existing model/threshold and full 80 ms windows, with bounded
 input diagnostics. A later stopped-BMO Pi comparison confirmed that explicit
 250 ms blocking input removed overflows in both short wake/voice trials; the
-current capture uses those settings with host-selected blocks. BMO recording,
-wake recognition, and long-running Pi verification remain pending.
+current capture uses those settings with host-selected blocks. The operator
+subsequently reported recorded-audio sending and Hey BMO activation working.
+Recipient voice playback/duration, video, media replies, and long-running Pi
+verification remain open. Ordinary request capture then remained LISTENING for
+the operator's roughly ten-second observation. That older core callback path
+now shares the buffered reader, with sample/elapsed bounds and a visible
+Transcribing state; its post-wake request flow needs a Pi retest.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
 
@@ -224,10 +229,11 @@ phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
 and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
 the operator subsequently reported photo sending without error after the
-`0.1.12` procedure. Video/voice/media-reply acceptance and reaction
-implementation remain open. Pi voice capture needs another physical check
-after the shared microphone/recorder update. Updating only `speech.py` is
-insufficient; the shared capture guide lists all eight runtime/UI files.
+`0.1.12` procedure and recorded audio sending after the buffered-microphone
+update. Wake activation also passed by operator report/log. Video, recipient
+voice playback/duration, media-reply acceptance, and reactions remain open.
+Ordinary request capture after wake is the current core correction; the
+shared capture guide lists its three-file kiosk update and verification.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

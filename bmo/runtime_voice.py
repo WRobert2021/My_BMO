@@ -164,6 +164,7 @@ class RuntimeVoiceTurnExecutor:
             self._finish_interaction("no_speech")
             return True
 
+        self._set_state(BotStates.THINKING, "Transcribing...")
         self._play_acknowledgement()
         user_text = str(
             self._transcriber.transcribe(

@@ -299,3 +299,27 @@ Negotiated timing is logged without content. Only `bmo/audio_input.py` and
 `bmo/speech.py` require recopying after the earlier eight-file foundation.
 BMO wake recognition, audible recording/playback, and long-running Pi behavior
 remain unverified; no iPhone/dependency/model/threshold change was made.
+
+## Recorded-audio send and wake activation reported working
+
+After the buffered-input correction, the operator reported relay audio recording
+and sending working on 2026-12-02. The supplied log reports 250 ms negotiated
+wake/voice input, a native-rate mono WAV, and a wake trigger at score 0.82. This
+accepts reported recording/send and wake activation; recipient playback/
+duration, media-reply placement, video, and long-running stability were not
+independently inspected.
+
+The next stop is the core ordinary-request path: LISTENING, then
+`Recording (Adaptive)`, without transcription during roughly ten seconds of
+observation. That duration alone does not establish a hang, since continued
+sound can hold the old energy gate open to its 30 s bound. Source inspection
+also found callback-count-only timing, a discarded initial speech window,
+global stop/startup delays, and a separate input path without the proven buffer
+settings. The current correction shares the buffered PCM reader, counts actual
+silence samples, adds an elapsed deadline, preserves PCM, and shows Transcribing
+after recording. It does not claim that callback failure or background noise
+was independently established as the specific live cause.
+
+The buffering checkpoint passed 943 tests/2 skips/10046 subtests. Current
+adaptive-capture verification and remaining Pi test are in progress; its three
+kiosk files require no iPhone, dependency, model, or threshold change.

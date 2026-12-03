@@ -39,13 +39,16 @@ the iPhone ChatKit media/composition APIs confirmed on the operator's iOS 15.1
 phone. Registered files require native GUID, owner/permission, exact-byte, and
 unchanged-identity checks; the presumed permanent-store prefix is retired.
 The operator reported a photo sent without error after the `0.1.12` update
-procedure. Video, recorded-voice playback, and media-reply acceptance remain
-open. Voice recording now uses BMO's configured microphone with exclusive
+procedure, then recorded audio sending and Hey BMO activation after the
+microphone correction. Video, recipient voice playback/duration, and media-reply
+acceptance remain open. Voice recording uses BMO's configured microphone with exclusive
 access, sample-count duration, and cooperative wake-listener resume. Wake and
 voice blocking input now request 250 ms of buffering after the operator's Pi
 comparison eliminated the observed overflows. Model windows remain 80 ms;
-buffering/input diagnostics expose no audio. BMO wake/voice verification is
-still pending. See the
+buffering/input diagnostics expose no audio. The ordinary request recorder now
+shares that buffered PCM path, with sample-based silence timing and an elapsed
+limit. BMO shows `Transcribing...` once recording ends. This request-capture
+correction still needs Pi verification. See the
 [microphone update and check](agent_docs/shared/microphone_capture.md).
 Reaction add/remove remains unfinished.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 import random
 import re
 import subprocess
@@ -17,6 +18,7 @@ import numpy as np
 import scipy.signal
 import sounddevice as sd
 
+from bmo.audio_input import MicrophoneError, open_pcm_input
 
 def resolve_input_device(config: dict[str, Any]) -> int | None:
     """Resolve a configured device index or case-insensitive name fragment."""
@@ -122,70 +124,8 @@ class AudioRecorder:
         initial_silence_timeout: float = 1.5,
     ) -> str | None:
         print("Recording (Adaptive)...", flush=True)
-        time.sleep(0.5)
-        sample_rate = choose_input_samplerate(self.input_device, self.preferred_rate)
-
-        silence_threshold = 0.006
-        silence_duration = 1.5
-        max_record_time = 30.0
-        buffer: list[np.ndarray] = []
-        silent_chunks = 0
-        chunk_duration = 0.05
-        chunk_size = int(sample_rate * chunk_duration)
-        num_silent_chunks = int(silence_duration / chunk_duration)
-        max_chunks = int(max_record_time / chunk_duration)
-        initial_silence_chunks = int(
-            max(initial_silence_timeout, silence_duration) / chunk_duration
-        )
-        recorded_chunks = 0
-        silence_started = False
-        speech_detected = False
-
-        def callback(indata, frames, time_info, status) -> None:
-            del frames, time_info, status
-            nonlocal silent_chunks, recorded_chunks, silence_started
-            nonlocal speech_detected
-            volume_norm = np.linalg.norm(indata) / np.sqrt(len(indata))
-            buffer.append(indata.copy())
-            recorded_chunks += 1
-            if recorded_chunks < 5:
-                return
-            if volume_norm >= silence_threshold:
-                speech_detected = True
-                silent_chunks = 0
-            elif speech_detected:
-                silent_chunks += 1
-                if silent_chunks >= num_silent_chunks:
-                    silence_started = True
-            elif recorded_chunks >= initial_silence_chunks:
-                silence_started = True
-
-        try:
-            sd.stop()
-            time.sleep(0.2)
-            with sd.InputStream(
-                samplerate=sample_rate,
-                channels=1,
-                callback=callback,
-                device=self.input_device,
-                blocksize=chunk_size,
-            ):
-                while (
-                    not silence_started
-                    and recorded_chunks < max_chunks
-                    and not (shutdown_event and shutdown_event.is_set())
-                ):
-                    sd.sleep(int(chunk_duration * 1000))
-        except Exception as exc:
-            print(f"[AUDIO ERROR] Adaptive Recording Failed: {exc}", flush=True)
-            if buffer:
-                self.save_audio_buffer(buffer, filename, sample_rate)
-            return None
-
-        if not speech_detected:
-            self.save_audio_buffer(buffer, filename, sample_rate)
-            return None
-        return self.save_audio_buffer(buffer, filename, sample_rate)
+        return self._record_input(filename, shutdown_event,
+                                  initial_silence_timeout=initial_silence_timeout)
 
     def record_ptt(
         self,
@@ -194,32 +134,100 @@ class AudioRecorder:
         shutdown_event: threading.Event | None = None,
     ) -> str | None:
         print("Recording (PTT)...", flush=True)
-        time.sleep(0.5)
+        return self._record_input(filename, shutdown_event, recording_active=recording_active)
+
+    def _record_input(self, filename, shutdown_event, *, initial_silence_timeout=1.5,
+                      recording_active=None) -> str | None:
         sample_rate = choose_input_samplerate(self.input_device, self.preferred_rate)
-        buffer: list[np.ndarray] = []
-
-        def callback(indata, frames, time_info, status) -> None:
-            del frames, time_info, status
-            buffer.append(indata.copy())
-
+        adaptive = recording_active is None
+        owner = "adaptive" if adaptive else "ptt"
+        buffer: list[bytes] = []
+        recorded_frames = silent_frames = 0
+        speech_detected = False
+        peak_rms = last_rms = 0.0
+        threshold = 0.006
+        silence_frames = round(sample_rate * 1.5)
+        initial_frames = round(sample_rate * max(1.5, initial_silence_timeout))
+        limit_frames = sample_rate * 30
+        started = time.monotonic()
+        reason = "input_failed"
+        reported = False
+        result = None
         try:
-            sd.stop()
-            time.sleep(0.2)
-            with sd.InputStream(
-                samplerate=sample_rate,
-                channels=1,
-                callback=callback,
-                device=self.input_device,
-            ):
-                while recording_active.is_set() and not (
-                    shutdown_event and shutdown_event.is_set()
-                ):
-                    sd.sleep(50)
-        except Exception as exc:
-            print(f"[AUDIO ERROR] PTT Recording Failed: {exc}", flush=True)
-            return None
+            with open_pcm_input(self.input_device, sample_rate, shutdown_event, owner=owner) as stream:
+                started = time.monotonic()
+                while True:
+                    if shutdown_event is not None and shutdown_event.is_set():
+                        raise MicrophoneError("microphone_cancelled")
+                    if not adaptive and not recording_active.is_set():
+                        reason = "released"
+                        break
+                    if adaptive and recorded_frames >= limit_frames:
+                        reason = "limit"
+                        break
+                    if adaptive and time.monotonic() - started >= 30.0:
+                        reason = "deadline"
+                        break
+                    data = stream.read()
+                    if adaptive:
+                        data = data[: (limit_frames - recorded_frames) * 2]
+                    frames = len(data) // 2
+                    samples = np.frombuffer(data, dtype=np.int16).astype(np.float64) / 32768.0
+                    last_rms = float(np.sqrt(np.mean(samples * samples)))
+                    peak_rms = max(peak_rms, last_rms)
+                    buffer.append(data)
+                    recorded_frames += frames
+                    if last_rms >= threshold:
+                        speech_detected = True
+                        silent_frames = 0
+                    else:
+                        silent_frames += frames
+                    if adaptive and not reported and recorded_frames >= sample_rate:
+                        self._report_capture("Adaptive input", {
+                            "sample_rate": sample_rate,
+                            "captured_ms": recorded_frames * 1000 // sample_rate,
+                            "peak_rms": round(peak_rms, 6), "last_rms": round(last_rms, 6),
+                            "silence_threshold": threshold, "speech_detected": speech_detected,
+                        })
+                        reported = True
+                    if adaptive and speech_detected and silent_frames >= silence_frames:
+                        reason = "silence"
+                        break
+                    if adaptive and not speech_detected and recorded_frames >= initial_frames:
+                        reason = "no_speech"
+                        break
+            if buffer:
+                saved = self._save_pcm_buffer(buffer, filename, sample_rate)
+                if speech_detected or not adaptive:
+                    result = saved
+        except MicrophoneError as exc:
+            reason = exc.code
+        except Exception:
+            reason = "input_failed"
+        self._report_capture("Capture complete", {
+            "owner": owner, "reason": reason, "sample_rate": sample_rate,
+            "captured_ms": recorded_frames * 1000 // sample_rate,
+            "elapsed_ms": round((time.monotonic() - started) * 1000),
+            "speech_detected": speech_detected, "peak_rms": round(peak_rms, 6),
+            "last_rms": round(last_rms, 6), "silence_ms": silent_frames * 1000 // sample_rate,
+        })
+        return result
 
-        return self.save_audio_buffer(buffer, filename, sample_rate)
+    @staticmethod
+    def _report_capture(label, values) -> None:
+        try:
+            print(f"[AUDIO] {label}: " + json.dumps(values, sort_keys=True, allow_nan=False), flush=True)
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def _save_pcm_buffer(buffer: list[bytes], filename: str, sample_rate: int) -> str:
+        with wave.open(filename, "wb") as recording:
+            recording.setnchannels(1)
+            recording.setsampwidth(2)
+            recording.setframerate(sample_rate)
+            recording.writeframes(b"".join(buffer))
+        return filename
 
     @staticmethod
     def save_audio_buffer(

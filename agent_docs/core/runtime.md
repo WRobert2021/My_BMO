@@ -49,9 +49,30 @@ host-selected block sizing (`0`), independently of their logical 80/50 ms reads.
 The smaller-read wake fallback retains the explicit latency and existing full
 model-window accumulation. A content-free `Input buffering` line reports actual
 negotiated latency per stream; diagnostic failure cannot interrupt capture.
-The operator's short stopped-BMO Pi comparison had 2 overflows at the former
-80 ms actual setting and none for either proposed 250 ms stream. Full BMO/
-long-running Pi acceptance remains open; actual data loss is still rejected.
+The operator's stopped-BMO comparison had 2 overflows at the former 80 ms setting
+and none for either 250 ms stream. They subsequently reported recorded-message
+sending and wake activation working in BMO. Long-running acceptance remains
+open; actual data loss is still rejected.
+
+`AudioRecorder` also uses the neutral `open_pcm_input` reader for adaptive/PTT
+request capture under the runtime's existing device lease. It no longer opens
+an independent callback stream, globally stops another audio owner, waits before
+opening, or ignores the first 250 ms of possible speech. Silence duration is
+counted in actual samples (1.5 s; fixed normalized RMS threshold 0.006), with
+mode-specific initial silence preserved. Adaptive capture has a 30 s sample
+limit plus an elapsed-time deadline checked between reads; it does not depend
+on callback counts. Native driver read/open hangs still require target evidence.
+PTT remains controlled by release/cancellation. Cancellation/data gaps return no
+partial utterance for transcription. Valid PCM is finalized without changing
+its sample rate/bytes; the existing float-buffer serializer remains callable.
+
+One `Adaptive input` snapshot and a `Capture complete` summary report only
+counts, levels, and a bounded end reason. They distinguish quiet/no-speech,
+continuous sound reaching the limit, cancellation, and input failure without
+paths or speech. `RuntimeVoiceTurnExecutor` sets THINKING/`Transcribing...`
+after capture closes and before Whisper runs; empty-result mode retry behavior
+is retained. Normal command processing after the new capture still needs Pi
+verification.
 
 The runtime's `MicrophoneCoordinator` and `CoordinatedAudioRecorder` own a
 single device lease for wake/adaptive/PTT input and optional menu capture.
@@ -97,4 +118,4 @@ reported without preventing remaining cleanup.
 Primary tests: `tests/test_runtime_loop.py`, `tests/test_runtime_voice.py`,
 `tests/test_runtime_extensions.py`, `tests/test_runtime_menu.py`,
 `tests/test_interaction_failure_recovery.py`, `tests/test_speech.py`,
-`tests/test_audio_input.py`, and `tests/test_qt_shell.py`.
+`tests/test_audio_input.py`, `tests/test_audio_recorder.py`, and `tests/test_qt_shell.py`.

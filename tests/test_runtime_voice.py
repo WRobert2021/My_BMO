@@ -7,7 +7,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from bmo.modes import InputPolicy
 from bmo.runtime_loop import RuntimeTurn
@@ -90,6 +90,7 @@ class RuntimeVoiceTurnExecutorTests(unittest.TestCase):
         )
         recorder.record_ptt.assert_not_called()
         callbacks["play_acknowledgement"].assert_called_once_with()
+        callbacks["set_state"].assert_called_once_with(BotStates.THINKING, "Transcribing...")
         transcriber.transcribe.assert_called_once_with(
             "captured.wav",
             archive_directory=Path("archive/input"),
@@ -178,10 +179,10 @@ class RuntimeVoiceTurnExecutorTests(unittest.TestCase):
 
         self.assertTrue(executor.execute(RuntimeTurn.ready(policy, "GAME")))
 
-        callbacks["set_state"].assert_called_once_with(
-            BotStates.LISTENING,
-            "Please answer again.",
-        )
+        self.assertEqual(callbacks["set_state"].call_args_list, [
+            call(BotStates.THINKING, "Transcribing..."),
+            call(BotStates.LISTENING, "Please answer again."),
+        ])
         callbacks["finish_interaction"].assert_called_once_with(
             "transcription_empty"
         )
@@ -197,6 +198,15 @@ class RuntimeVoiceTurnExecutorTests(unittest.TestCase):
 
         callbacks["start_interaction"].assert_called_once_with("WAKE")
         callbacks["finish_interaction"].assert_not_called()
+
+    def test_transcribing_state_is_visible_before_the_transcriber_runs(self):
+        executor, recorder, transcriber, *_unused, callbacks = self.make_executor()
+        def transcribe(*args, **kwargs):
+            callbacks["set_state"].assert_called_once_with(BotStates.THINKING, "Transcribing...")
+            return "invented request"
+        transcriber.transcribe.side_effect = transcribe
+        self.assertTrue(executor.execute(RuntimeTurn.ready(InputPolicy.wake_word(), "WAKE")))
+        callbacks["chat"].assert_called_once_with("invented request")
 
     def test_rejects_non_ready_turns_and_missing_ports(self) -> None:
         executor, *_rest = self.make_executor()
