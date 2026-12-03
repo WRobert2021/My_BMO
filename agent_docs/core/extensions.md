@@ -62,6 +62,13 @@ fresh catalog before dispatch. Feature views receive `FeatureMenuContext`, not
 the application coordinator. Modes and feature vision work that must run off
 the Qt thread are queued to the interaction worker.
 
+`FeatureMenuContext.microphone` optionally exposes a menu-scoped capture
+provider. A plugin starts its own capture worker only after explicit action;
+the provider uses the configured runtime device and yields wake/adaptive/PTT
+input exclusively. Missing providers disable capture visibly without breaking
+the rest of the view. Menu exit/open failure and shutdown cancel the scope.
+See [the callable/lifecycle contract](../shared/microphone_capture.md).
+
 ## Definition of done
 
 A new plugin is complete only when applicable registration, configuration,

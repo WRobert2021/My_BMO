@@ -15,6 +15,7 @@ or status changes. Evidence and history are opt-in.
 | Raspberry Pi, setup, dependencies | [core/platform.md](core/platform.md) | relevant operator section in root README |
 | shared JSON/atomic persistence | [core/persistence.md](core/persistence.md) | domain plugin persistence doc |
 | scoped feature speech | [shared/scoped_announcements.md](shared/scoped_announcements.md) | consuming plugin overview |
+| microphone capture, exclusive input, voice recording, or wake input diagnostics | [shared/microphone_capture.md](shared/microphone_capture.md), [core/runtime.md](core/runtime.md) | consuming plugin overview |
 | generic image/vision follow-up | [shared/vision_follow_up.md](shared/vision_follow_up.md) | Album or Capture Image overview |
 | persistent runtime notices | [shared/runtime_attentions.md](shared/runtime_attentions.md) | Timer, Alarm Clock, or Calendar overview |
 

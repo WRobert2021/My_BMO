@@ -21,6 +21,7 @@ map. Plugin overviews contain only their local subset.
 | `bmo/modes/contracts.py`, `registry.py`, `loader.py` | mode API, input ownership, defaults | mode framework |
 | `bmo/conversation.py`, `intent.py`, `prompts.py`, `tools.py` | generic model/tool routing and presentation | core conversation |
 | `bmo/audio.py`, `speech.py` | device audio, wake word, transcription, Piper | core speech/audio |
+| `bmo/audio_input.py` | exclusive runtime/feature microphone access and menu-scoped cancellation | core speech/audio |
 | `bmo/archive.py`, `memory.py`, `jsonio.py` | archives, conversation memory, strict JSON/atomic writes | shared persistence |
 | `bmo/repository_paths.py` | compatibility normalization for moved project-relative roots | shared configuration |
 | `bmo/text.py`, `network.py`, `state.py` | narrow shared normalization/timeout/state values | shared core |

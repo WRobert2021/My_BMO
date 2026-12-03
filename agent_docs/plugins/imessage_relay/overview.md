@@ -32,8 +32,12 @@ explicit destination/thread validation. After receiving the update procedure,
 the operator reported a photo sent without error on 2026-12-02. Device/version,
 exact GUID, and recipient receipt were not independently inspected. Video,
 recorded-voice playback, and media-reply acceptance remain pending. Pi console
-logs during voice testing exposed a wake-word overflow-reset loop; the shared
-listener now resets once per consecutive burst while discarding lost audio.
+logs during voice testing exposed a wake-word overflow-reset loop. The first
+recovery fix did not restore recording/activation on the Pi. Voice now uses
+the runtime's configured microphone through an exclusive scoped provider,
+with sample-count duration and cooperative wake resumption. Wake inference
+retains its existing model/threshold and full 80 ms windows, with bounded
+input diagnostics. These corrections still need physical Pi verification.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
 
@@ -43,6 +47,7 @@ planned but not authorized.
 | --- | --- |
 | normalized contracts and read-only parser reference | `bmo/features/imessage_relay/relay/` |
 | kiosk authentication, receipts, attachments, and listener | `bmo/features/imessage_relay/receiver/` |
+| configured microphone selection and exclusive runtime/feature access | neutral `bmo/audio_input.py`; [capture API](../../shared/microphone_capture.md) |
 | completed-media publication | `bmo/features/imessage_relay/media_library.py` |
 | read-only notification count API | `bmo/features/imessage_relay/notifications.py` |
 | kiosk lifecycle, feed, control, and outbound registration | `bmo/features/imessage_relay/feature.py` |
@@ -148,8 +153,13 @@ post-send state failure remains visibly `uncertain` in the coordinator.
 The composer selects up to ten photos/videos (512 MiB total) or records a
 standalone voice clip (five minutes), with explicit preview/listen, discard,
 review, and SEND. Media preparation runs in a cancellable worker; recording
-resources start only on RECORD. Voice capture/conversion is owned by
-`outbound/voice.py` and `outbound/attachments.py`; the existing ffmpeg dependency
+resources start only on RECORD. `outbound/voice.py` owns a capture worker,
+private WAV, five-minute sample-count bound, and cancellation/finalization;
+the neutral `FeatureMenuContext.microphone` supplies exclusive input using the
+runtime's configured device. It yields wake/adaptive/PTT capture first and
+returns access on stop/error/close. A missing provider disables only voice
+recording visibly. Qt state refresh remains on the GUI thread. Voice conversion
+is owned by `outbound/attachments.py`; the existing ffmpeg dependency
 encodes Opus CAF. Generated private files are deleted on cancellation/completion
 and user-selected originals are preserved. Qt refresh dispatch is created only
 after a Qt application exists and delivers worker updates on its owning thread.
@@ -213,7 +223,8 @@ and kiosk code updated/restarted, then reported replies working after the
 the operator subsequently reported photo sending without error after the
 `0.1.12` procedure. Video/voice/media-reply acceptance and reaction
 implementation remain open. Pi voice capture needs another physical check
-after the shared wake-word overflow recovery update.
+after the shared microphone/recorder update. Updating only `speech.py` is
+insufficient; the shared capture guide lists all eight runtime/UI files.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

@@ -1107,7 +1107,7 @@ window.close()
         outbound = Mock()
         menu = Mock()
         factory = Mock(return_value=menu)
-        context = FeatureMenuContext(master=object(), on_close=Mock())
+        context = FeatureMenuContext(master=object(), on_close=Mock(), microphone=Mock(capture=Mock()))
         tool = IMessageRelayTool(
             service,
             app_factory=factory,
@@ -1120,6 +1120,7 @@ window.close()
         self.assertIs(supplied["confirm_outbound"], outbound.confirm)
         self.assertIs(supplied["cancel_outbound"], outbound.cancel)
         self.assertIs(supplied["outbound_status_provider"], outbound.status)
+        self.assertIs(supplied["microphone"], context.microphone)
         tool.close()
 
         outbound.close.assert_called_once_with()

@@ -543,6 +543,7 @@ class IMessageRelayTool:
                     "confirm_outbound": outbound.confirm,
                     "cancel_outbound": outbound.cancel,
                     "outbound_status_provider": outbound.status,
+                    "microphone": context.microphone,
                 }
                 if outbound is not None
                 else {}

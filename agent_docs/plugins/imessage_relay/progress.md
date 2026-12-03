@@ -1,13 +1,13 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: photo send reported successful; Pi voice overflow recovery
-state: photo_send_reported_successful_voice_listener_fix_locally_verified_pi_update_pending
-next_action: Update kiosk bmo/speech.py and restart BMO, then record a short voice clip, stop, and listen before a separately reviewed one-shot send. This correction requires no iPhone update. Verify recipient playback/duration, video, and media-reply placement. Keep rollback artifacts; reactions remain next implementation after attachment acceptance.
+current_chapter: exclusive configured microphone capture and wake input diagnosis
+state: shared_microphone_capture_locally_verified_pi_update_pending
+next_action: Stop BMO, update all eight runtime/UI files listed in shared/microphone_capture.md, preserve the existing trained wakeword.onnx, and restart. Test wake activation before recording; if it fails, collect the new bounded Wake input summary. Record/STOP/LISTEN, discard/close, and verify wake resumes before a separately reviewed one-shot send. No iPhone/dependency update. Video/voice/media-reply gates and reactions remain open.
 last_verified: 2026-12-02
 last_physical_acceptance: 2026-12-02
 physical_acceptance_provenance: operator reported photo sent without error after 0.1.12 procedure; exact installed version/GUID/recipient receipt not independently inspected; full earlier new-text evidence is 2026-10-02
-last_operator_report: 2026-12-02, photo sent without error; Pi voice-test console shows normal Qt WAV recording startup plus repeated wake-word input overflows, beginning before recording; no separate kiosk/send error supplied
+last_operator_report: 2026-12-02, recording fails or never finishes after STOP; Hey BMO fails immediately after restart before recording; the operator reports it worked previously and recalls an earlier short-audio-window bug; current model provenance is unknown
 device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media/composition/conversation methods and signatures on 2026-12-02
 
 ## Stage index
@@ -20,7 +20,7 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies and photo success reported as below; 0.1.12 native identity validation; Pi voice overflow recovery locally verified; video/voice/media-reply gates and reactions remain open |
+| 13 | in progress | text/replies and photo success reported as below; 0.1.12 native identity validation; shared mic/recorder correction locally verified, Pi retest pending; video/voice/media-reply gates and reactions remain open |
 | 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
 
 ## Accepted baseline
@@ -49,10 +49,11 @@ written Stage 13 scope to recorded voice.
   The kiosk selects up to ten photos/videos (512 MiB total), previews them,
   accepts an optional caption, and shows exact recipient/attachment review.
 - Voice has explicit record, stop, listen, discard, and re-record controls,
-  bounded to five minutes and sent alone without a caption. Qt capture is
-  lazy; the existing ffmpeg/libopus encoder converts private WAV to Opus CAF.
-  Pi logs now show Qt starting WAV capture; audible recording and iPhone voice
-  playback/duration remain unverified.
+  bounded to five minutes and sent alone without a caption. The plugin owns
+  the explicit capture worker and private WAV; a neutral runtime provider uses
+  the configured input exclusively. Duration comes from captured samples,
+  and the existing ffmpeg/libopus encoder converts WAV to Opus CAF. Audible Pi
+  recording and iPhone voice playback/duration remain unverified.
 - Cancellable background preparation hashes exact bytes. No upload/send occurs
   before the one-shot SEND confirmation. Generated voice files are cleaned;
   selected originals are preserved. A completed preparation notification cannot
@@ -112,29 +113,38 @@ written Stage 13 scope to recorded voice.
   copies, and post-verification metadata changes at `canSendMessage:`. This is
   local evidence, not physical delivery/receipt/playback acceptance.
 - ChatKit APIs/call shapes, owned mobile cache lifecycle, public wire/schema 2,
-  four phone Python files, and kiosk runtime remain unchanged. The actual API
+  four phone Python files remained unchanged by that native correction. The API
   signatures were operator-verified on iOS 15.1. Photo success is now operator-
   reported; video/voice/media-reply gates remain open. Prior candidate history
   is opt-in below.
 
-## Pi voice-test console and wake-word recovery
+## Current Pi microphone correction
 
-- The supplied log contains normal Qt/FFmpeg WAV recorder startup messages,
-  not a native attachment-import error. Wake-word input overflow warnings
-  begin before the first recorder starts. It does not prove Qt capture failed
-  or establish device contention as the cause.
-- The shared wake-word listener reset its model on every overflow. Installed
-  OpenWakeWord rebuilds feature buffers during reset, allowing another lost
-  input block while capture continues and sustaining a reset/overflow cycle.
-  `bmo/speech.py` now resets/logs once per consecutive burst and drains lost
-  blocks without inference until an uninterrupted read. It discards partial
-  input across gaps; separate later bursts reset again. Existing menu/PTT/
-  shutdown arbitration, device selection, and voice formats are unchanged.
-- An invented stream that overflows after each reset reproduces failed recovery
-  before the fix and recovers afterward. Tests also check independent bursts,
-  no spliced audio, and a menu interrupt during recovery. No microphone or
-  phone was accessed. Only the kiosk needs this correction; record/stop/listen
-  is the next physical check before any separately reviewed send.
+- The operator reports STOP fails/does not finish and wake activation fails
+  before recording. The earlier overflow-only fix did not restore functionality.
+  Previous Qt/FFmpeg lines indicated recorder startup; they did not prove audio
+  capture, a phone error, or that device contention caused the live failure.
+- Source inspection found independent Qt-default voice capture with no device
+  handoff from the configured PortAudio wake listener. The neutral
+  `bmo.audio_input` provider now supplies the configured device to a plugin-owned
+  recording worker. It yields wake/adaptive/PTT capture cooperatively, bounds
+  ownership waiting, and cancels by consumer event, menu scope, or shutdown.
+  Continuous modes yield without spinning. Stop/error/close return device access.
+- Voice finalizes from actual samples, with explicit starting/stopping states,
+  a five-minute bound, and no Qt duration-signal dependency. Empty/all-zero/
+  interrupted captures fail before review; private generated files are cleaned.
+  Missing providers visibly disable voice while text/photos/incoming remain.
+- Preserve the existing trained model and threshold. The installer defaults to
+  Hey Jarvis only when no valid model exists; the operator says Hey BMO worked
+  before, so phrase mismatch is not established. The 80 ms accumulation fix
+  remains (44100 Hz/1024 reads still produce 16000 Hz/1280 model samples).
+  One bounded Wake input diagnostic after 25 chunks reports signal peak,
+  sample rates/window size, max score, and slowest inference without audio,
+  model paths, or message data. It will distinguish the remaining Pi failure.
+- All local captures use invented PCM/fake devices. Physical wake recognition,
+  microphone audibility, and driver behavior remain unverified. The shared
+  [capture contract and update checklist](../../shared/microphone_capture.md)
+  lists all eight runtime/UI files; updating only speech.py is insufficient.
 
 ## Deployment, cleanup, and remaining gates
 
@@ -145,7 +155,7 @@ written Stage 13 scope to recorded voice.
   copy/install, preflight, service restart, staging cleanup, and immediate
   package rollback. It expects the installed helper to be `0.1.11`; the new
   photo-success report follows that procedure, so do not reinstall for this
-  kiosk-only overflow correction.
+  kiosk-only microphone correction.
 - Current packages/instructions/license/checksums are under
   `/tmp/be_more_registered_media_20261202/update/`; the matching archive is
   `/tmp/be_more_registered_media_20261202/bmo-registered-media-0.1.12.tar.gz`.
@@ -175,20 +185,23 @@ written Stage 13 scope to recorded voice.
 ## Verification
 
 - Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. The shared
-  listener change required the full suite. With `PYTHONDONTWRITEBYTECODE=1`,
+  microphone/runtime/UI contract required the full suite. With
+  `PYTHONDONTWRITEBYTECODE=1`,
   `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` passed
-  **915 tests, 2 skipped, 10037 subtests** in 22.47s. The optional ignored-
+  **938 tests, 2 skipped, 10043 subtests** in 23.71s. The optional ignored-
   snapshot tests remain skipped. No dependency changed.
-- Narrow `tests/test_speech.py tests/test_imessage_outbound_attachments.py`
-  passed **30 tests, 12 subtests** in 2.50s before the full run. The new
-  recovery/burst regressions failed against the old listener (**2 failed,
-  7 passed**) before the fix. Detailed output is under
-  `/tmp/be_more_audio_overflow_{before,narrow,full}_20261202.log`.
+- Narrow `tests/test_audio_input.py tests/test_speech.py
+  tests/test_imessage_outbound_attachments.py` passed **53 tests, 18 subtests**
+  in 3.25s. Final shared-microphone contracts passed **15 tests, 2 subtests**
+  in 1.14s before the final full run. Five restricted-loopback relay fixtures
+  initially failed; rerunning those exact tests with local socket access
+  passed **5/5**, followed by the successful full suite. The earlier overflow-
+  only checkpoint and its expected pre-fix failures are historical.
 - The earlier complete primary relay run passed **197 tests, 2 skipped,
   52 subtests** in 10.12s for the native `0.1.12` correction. The current full
   suite above includes those contracts; no phone runtime change was needed
-  for the subsequent Pi listener correction.
-- Existing phone `.venv`: CPython 3.9.6; deployed target remains 3.9.9. Final
+  for the subsequent Pi microphone correction.
+- Existing phone `.venv`: CPython 3.9.6; deployed target remains 3.9.9. Last
   `.venv/bin/python -B -m unittest discover -s tests -q` passed **145 tests**
   in 2.835s. Runs used local socket access for invented fixtures, never the
   phone. The native fixture and four metadata-inspector tests passed before
@@ -206,17 +219,21 @@ written Stage 13 scope to recorded voice.
   a system framework compatible with the existing iOS 15 minimum. ChatKit is
   dynamically loaded only for media; its selected APIs were confirmed on the
   operator's iOS 15.1 phone. No Raspberry Pi dependency changed.
-- Earlier kiosk composer/voice/review were inspected at 800x420 with invented
-  content. Capture is mocked in tests; synthetic WAV-to-Opus-CAF encoding was
+- The current kiosk composer/voice/review were rendered/inspected at 800x420
+  with invented content. QML checks cover provider absence, starting/stopping,
+  ready/re-record/listen, review, and explicit send actions; photo/voice controls
+  fit. Capture uses fake devices/PCM in tests; synthetic WAV-to-Opus-CAF encoding was
   exercised with the installed ffmpeg. Primary tests include
   `tests/test_imessage_outbound_attachments.py` and its QML probe, existing
   outbound/runtime contracts, and phone `tests/test_springboard_attachments.py`
   plus `tests/native_attachments.m`.
-- Current logs: `/tmp/be_more_registered_media_bmo_relay_20261202.log`,
-  `/tmp/be_more_registered_media_phone_full_20261202.log`, and
-  Focused/regression logs are `/tmp/be_more_registered_media_narrow_20261202.log`
-  and `/tmp/be_more_registered_media_before_20261202.log` (expected old-prefix
-  failure). Prior checks/failures remain in [Stage 13 history](history/stage_13.md).
+- Current logs: `/tmp/be_more_shared_microphone_full_20261202.log`,
+  `/tmp/be_more_shared_microphone_focused_20261202.log`,
+  `/tmp/be_more_shared_microphone_contracts_20261202.log`, and
+  `/tmp/be_more_shared_microphone_loopback_20261202.log`. The initial restricted
+  run is `/tmp/be_more_shared_microphone_narrow_20261202.log`. Previous native
+  checks use `/tmp/be_more_registered_media_*_20261202.log`; prior checks/
+  failures remain in [Stage 13 history](history/stage_13.md).
 
 ## Issue-list and continuation notes
 

@@ -54,6 +54,7 @@ class QtIMessageRelayView(QtHostedView):
         outbound_confirmation_provider: Callable[[], Any] | None = None,
         cancel_outbound_preparation: Callable[[], None] | None = None,
         voice_recorder_factory: Callable[..., Any] | None = None,
+        microphone: Any | None = None,
     ) -> None:
         self.status_provider = status_provider
         self.reconcile_recent = reconcile_recent
@@ -67,6 +68,7 @@ class QtIMessageRelayView(QtHostedView):
         self.outbound_confirmation_provider = outbound_confirmation_provider
         self.cancel_outbound_preparation = cancel_outbound_preparation
         self._voice_recorder_factory = voice_recorder_factory
+        self._microphone = microphone
         self._voice_recorder = None
         self._draft_paths: tuple[Path, ...] = ()
         self._draft_preview = None
@@ -214,6 +216,8 @@ class QtIMessageRelayView(QtHostedView):
             "draftAttachments": draft_attachments,
             "mediaPreparing": self._media_preparing,
             "voiceState": self._voice_recorder.state if self._voice_recorder else "idle",
+            "voiceAvailable": self._voice_recorder_factory is not None or self._microphone is not None,
+            "voiceMessage": self._voice_message(),
             "voiceDurationSeconds": self._voice_recorder.duration_ms // 1000 if self._voice_recorder else 0,
             "composer": self._composer,
             "outboundConfirmation": _confirmation_payload(self._confirmation),
@@ -369,7 +373,7 @@ class QtIMessageRelayView(QtHostedView):
                 self.refresh()
                 return
             has_media = bool(self._draft_paths) or (self._voice_recorder is not None and self._voice_recorder.state == "ready")
-            if self._voice_recorder is not None and self._voice_recorder.state in {"recording", "stopping"}:
+            if self._voice_recorder is not None and self._voice_recorder.state in {"starting", "recording", "stopping"}:
                 raise ValueError("stop voice recording before review")
             if not text and not has_media:
                 self.error = "Enter a message."
@@ -473,15 +477,36 @@ class QtIMessageRelayView(QtHostedView):
         self._clear_attachments()
         try:
             if self._voice_recorder_factory is None:
+                if self._microphone is None:
+                    raise RuntimeError("outbound_voice_microphone_unavailable")
                 from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
-                factory = VoiceRecorder
+                self._voice_recorder = VoiceRecorder(self.refresh, microphone=self._microphone)
             else:
-                factory = self._voice_recorder_factory
-            self._voice_recorder = factory(self.refresh)
+                self._voice_recorder = self._voice_recorder_factory(self.refresh)
             self._voice_recorder.start()
         except Exception:
+            if self._voice_recorder is not None:
+                self._voice_recorder.close()
+                self._voice_recorder = None
             self.error = "The microphone could not start recording."
         self.refresh()
+
+    def _voice_message(self) -> str:
+        recorder = self._voice_recorder
+        if recorder is None:
+            return "" if self._microphone is not None or self._voice_recorder_factory is not None else "Voice recording is unavailable."
+        if recorder.state == "starting":
+            return "Preparing microphone…"
+        if recorder.state == "stopping":
+            return "Finishing recording…"
+        if recorder.state == "error":
+            return {
+                "outbound_voice_empty": "No audio was recorded. Try recording again.",
+                "outbound_voice_silent": "No sound reached the microphone. Check that it is connected and unmuted.",
+                "outbound_voice_microphone_busy": "The microphone is busy. Try again when BMO has finished listening.",
+                "outbound_voice_input_overflow": "Recording was interrupted. Please record it again.",
+            }.get(recorder.error_code, "Recording failed. Try recording again.")
+        return f"Recording: {recorder.duration_ms // 1000} seconds (maximum 5 minutes)"
 
     def _clear_attachments(self) -> None:
         if self._media_preparing and self.cancel_outbound_preparation is not None:

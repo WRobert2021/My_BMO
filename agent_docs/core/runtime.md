@@ -44,6 +44,22 @@ continues and can sustain an overflow loop on the Pi. Menu/PTT/shutdown checks
 remain active during recovery; a later independent burst resets again. This
 does not change microphone selection, recording formats, or phone sending.
 
+The runtime's `MicrophoneCoordinator` and `CoordinatedAudioRecorder` own a
+single device lease for wake/adaptive/PTT input and optional menu capture.
+`FeatureMenuContext.microphone` supplies only a scoped provider. Feature RECORD
+requests cause cooperative wake-stream release before capture opens; runtime
+and continuous modes yield without spinning and resume after release. Menu
+exit/open failure and shutdown cancel pending/active capture. Device selection
+stays with the runtime; plugin workers/files/codecs stay with the plugin. See
+[shared microphone capture](../shared/microphone_capture.md) for the API.
+
+One content-free wake-input diagnostic is printed after 25 model chunks per
+listening session: input/model rates, model sample count, peak amplitude,
+highest score, and slowest inference. The 80 ms accumulation/resampling path
+and configured model/threshold are preserved. No audio is persisted by this
+diagnostic. It helps distinguish missing signal from model/window/timing issues
+without assuming the cause of a remote Pi failure.
+
 ## Threads and resources
 
 The runtime owns the assistant worker and speech worker. Audio stream cleanup
@@ -71,5 +87,5 @@ reported without preventing remaining cleanup.
 
 Primary tests: `tests/test_runtime_loop.py`, `tests/test_runtime_voice.py`,
 `tests/test_runtime_extensions.py`, `tests/test_runtime_menu.py`,
-`tests/test_interaction_failure_recovery.py`, `tests/test_speech.py`, and
-`tests/test_qt_shell.py`.
+`tests/test_interaction_failure_recovery.py`, `tests/test_speech.py`,
+`tests/test_audio_input.py`, and `tests/test_qt_shell.py`.

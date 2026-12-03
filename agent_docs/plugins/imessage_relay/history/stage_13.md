@@ -257,3 +257,21 @@ The operator then tested recording and supplied Pi console logs showing normal
 Qt/FFmpeg WAV capture startup and repeated wake-word input overflow warnings,
 which began before recording. Current progress owns the kiosk-only listener
 recovery correction and its remaining physical verification.
+
+## Pi recording and wake activation after the overflow-only fix
+
+The overflow-reset change passed the full local suite (915 tests, 2 skips,
+10037 subtests), but the operator reported both recording failure after STOP
+and failure of Hey BMO immediately after restart, before recording. They recall
+an earlier short-window transcription/input issue and report Hey BMO worked
+previously; the trained model's current provenance was not inspected.
+
+The logs show normal Qt WAV startup and an opened 44.1 kHz wake stream. They do
+not establish live audio samples, capture success, device contention, or phrase
+mismatch. Source inspection found independently chosen Qt-default capture and
+configured PortAudio wake input without exclusive handoff, plus reliance on Qt
+stop/duration notifications. Current progress owns the shared configured-input
+provider and sample-count recording correction. The existing wake model,
+threshold, and 80 ms accumulation are preserved; bounded input diagnostics are
+added to distinguish the remaining physical wake failure. No phone or
+dependency change was required.

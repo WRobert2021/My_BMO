@@ -12,6 +12,7 @@ from bmo.archive import (
     normalize_archive_filename,
     normalize_archive_suffix,
 )
+from bmo.audio_input import MicrophoneProvider
 from bmo.text import normalize_spoken_command
 
 
@@ -154,6 +155,7 @@ class FeatureMenuContext:
     face_provider: FeatureFaceProvider | None = None
     vision_requester: FeatureVisionRequester | None = None
     announcer: FeatureAnnouncer | None = None
+    microphone: MicrophoneProvider | None = None
 
     def __post_init__(self) -> None:
         if not callable(self.on_close):
@@ -167,6 +169,8 @@ class FeatureMenuContext:
             for attribute in ("available", "speak", "cancel")
         ):
             raise TypeError("Feature menu announcer must satisfy FeatureAnnouncer.")
+        if self.microphone is not None and not callable(getattr(self.microphone, "capture", None)):
+            raise TypeError("Feature menu microphone must satisfy MicrophoneProvider.")
 
     def current_face(self) -> Any | None:
         """Return the current runtime-owned BMO face, when available."""

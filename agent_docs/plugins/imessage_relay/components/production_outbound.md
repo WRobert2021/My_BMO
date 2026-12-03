@@ -53,7 +53,10 @@ Phone project:
   `BMOAttachmentSender.h` owns ChatKit preparation, registered-file verification, and execution.
 
 Kiosk `outbound.attachments` owns cancellable metadata hashing and generated
-voice conversion; `outbound.voice` owns explicit Qt microphone capture. The
+voice conversion; `outbound.voice` owns explicit recording and private WAV files.
+The optional neutral `FeatureMenuContext.microphone` provider supplies the
+configured device and exclusive capture after runtime wake/adaptive/PTT input
+yields. It no longer opens an independent Qt input. The
 existing coordinator now prepares and submits both text and media. No capture,
 conversion process, or worker starts during import or metadata registration.
 
@@ -157,10 +160,15 @@ The kiosk selects up to ten supported photos/videos with optional caption or
 records one voice clip up to five minutes, without caption/mixed attachments.
 Record, stop, listen, discard, review, and SEND are explicit. WAV capture and
 Opus CAF conversion are private and temporary; the existing ffmpeg encoder is
-used. Qt/FFmpeg WAV-muxer console lines indicate recording startup, not an
-import/send error. The separate runtime wake-word listener discards lost input
-and resets once per consecutive overflow burst; its recovery cannot establish
-whether a voice recording is audible. Hashing/conversion runs off the Qt thread and cancelled/expired drafts
+used. The recording worker finalizes mono PCM WAV using actual sample counts,
+not Qt duration/stop notifications. It has explicit starting/recording/stopping/
+ready/error states, rejects empty/all-zero/interrupted captures, and stops at
+five minutes. Missing microphone providers disable only recording. Discard/view
+close cancels acquisition/capture; the owning worker closes the device and
+cleans generated files even when a read is still returning. The bounded wake
+input diagnostic and existing 80 ms accumulation remain separate from recording
+and phone sending. See [shared capture](../../../shared/microphone_capture.md).
+Hashing/conversion runs off the Qt thread and cancelled/expired drafts
 release generated files while preserving selected originals. Confirmed sends
 are service-owned. A bounded status-only poll can resolve slow native imports.
 

@@ -15,6 +15,7 @@ import ollama
 
 from bmo.archive import InteractionArchive, InteractionArchiveManager
 from bmo.audio import AudioRecorder, PiperSpeaker, SoundPlayer, describe_input_device, resolve_input_device
+from bmo.audio_input import CoordinatedAudioRecorder, InputCancellation, MicrophoneCoordinator
 from bmo.config import (
     BMO_IMAGE_FILE,
     MEMORY_FILE,
@@ -144,7 +145,9 @@ class AssistantRuntime:
         describe_input_device(input_device)
         preferred_rate = self.config.get("input_sample_rate")
         self.sound_player = SoundPlayer()
-        self.recorder = AudioRecorder(input_device, preferred_rate)
+        self.microphone = MicrophoneCoordinator(input_device, preferred_rate)
+        self.recorder = CoordinatedAudioRecorder(
+            AudioRecorder(input_device, preferred_rate), self.microphone)
         self.transcriber = WhisperTranscriber(
             self.config["whisper_binary"], self.config["whisper_model"]
         )
@@ -264,20 +267,29 @@ class AssistantRuntime:
 
     def _open_feature_menu(self, name: str) -> None:
         announcer = _FeatureAnnouncer(self)
+        microphone = self.microphone.scoped()
 
         def finish() -> None:
-            announcer.cancel()
+            try:
+                announcer.cancel()
+            finally:
+                microphone.close()
 
-        self.tool_router.registry.open_menu_item(
-            name,
-            FeatureMenuContext(
-                master=self.view_host,
-                on_close=finish,
-                face_provider=lambda: None,
-                vision_requester=self._queue_menu_vision,
-                announcer=announcer,
-            ),
-        )
+        try:
+            self.tool_router.registry.open_menu_item(
+                name,
+                FeatureMenuContext(
+                    master=self.view_host,
+                    on_close=finish,
+                    face_provider=lambda: None,
+                    vision_requester=self._queue_menu_vision,
+                    announcer=announcer,
+                    microphone=microphone,
+                ),
+            )
+        except Exception:
+            finish()
+            raise
 
     def _queue_menu_vision(self, image_path: Path, on_complete: Callable[[], None]) -> None:
         if self.exiting:
@@ -338,7 +350,7 @@ class AssistantRuntime:
         return True
 
     def toggle_ptt(self) -> None:
-        if self.quiet_hours_locked():
+        if self.quiet_hours_locked() or self.microphone.capture_requested.is_set():
             return
         now = time.time()
         if now - self.last_ptt_time < 0.5:
@@ -443,6 +455,14 @@ class AssistantRuntime:
         )
 
     def _run_voice_interaction(self) -> bool:
+        if self.microphone.capture_requested.is_set():
+            # Continuous modes also yield; otherwise a declined adaptive read
+            # would spin while a hosted feature owns microphone capture.
+            self.recording_active.clear()
+            self.ptt_event.clear()
+            if not self._start_pending_menu_action():
+                self.shutdown_event.wait(0.05)
+            return not self.exiting and not self.shutdown_event.is_set()
         turn = self.runtime_turns.next_turn()
         if turn.kind is RuntimeTurnKind.HANDLED:
             return True
@@ -480,12 +500,19 @@ class AssistantRuntime:
         print("Models loaded." if loaded else "Model warm-up incomplete.", flush=True)
 
     def detect_wake_word_or_ptt(self) -> str:
-        trigger = self.wake_word.wait_for_trigger(
-            self.ptt_event,
-            self.shutdown_event,
-            alternate_event=self.menu_action_event,
-        )
-        return "MENU" if trigger == "ALTERNATE" else trigger
+        while not self.shutdown_event.is_set():
+            if self.menu_action_event.is_set():
+                return "MENU"
+            with self.microphone.runtime_input() as acquired:
+                if acquired:
+                    trigger = self.wake_word.wait_for_trigger(
+                        self.ptt_event, self.shutdown_event,
+                        alternate_event=InputCancellation(
+                            self.menu_action_event, self.microphone.capture_requested),
+                    )
+                    return "MENU" if trigger == "ALTERNATE" else trigger
+            self.shutdown_event.wait(0.05)
+        return "STOP"
 
     def _start_interaction(self, trigger: str) -> None:
         try:
@@ -903,6 +930,7 @@ class AssistantRuntime:
         self.exiting = True
         print("\n--- SHUTDOWN SEQUENCE ---", flush=True)
         self.shutdown_event.set()
+        self.microphone.close()
         self.extension_runtime.close()
         self.interrupted.set()
         self.ptt_event.set()

@@ -40,9 +40,12 @@ phone. Registered files require native GUID, owner/permission, exact-byte, and
 unchanged-identity checks; the presumed permanent-store prefix is retired.
 The operator reported a photo sent without error after the `0.1.12` update
 procedure. Video, recorded-voice playback, and media-reply acceptance remain
-open. Pi wake-word overflow recovery now resets once per burst instead of
-repeatedly rebuilding the model while capture continues. Reaction add/remove
-remains unfinished.
+open. Voice recording now uses BMO's configured microphone with exclusive
+access, sample-count duration, and cooperative wake-listener resume. The earlier
+overflow recovery remains; a bounded input diagnostic checks model sample
+windows without exposing audio. Pi verification is pending. See the
+[microphone update and check](agent_docs/shared/microphone_capture.md).
+Reaction add/remove remains unfinished.
 
 Safety boundaries:
 
@@ -174,6 +177,12 @@ The setup script downloads a default wake word ("Hey Jarvis"). To use your own:
 1. Train a model at [OpenWakeWord](https://github.com/dscripka/openWakeWord).
 2. Place the `.onnx` file in the root folder.
 3. Rename it to `wakeword.onnx`.
+
+Keep an existing trained model when updating BMO's source. The `[INIT] Wake
+Word Loaded` message confirms loading, not the phrase or microphone signal.
+If activation fails, use the bounded `[AUDIO] Wake input: {...}` summary and
+[microphone checks](agent_docs/shared/microphone_capture.md) before replacing
+the model or changing its threshold.
 
 ### 5. Run the Agent
 ```bash

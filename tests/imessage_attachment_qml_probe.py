@@ -65,6 +65,7 @@ with tempfile.TemporaryDirectory(prefix="bmo-attachment-qml-") as directory:
     model = {"messages": [], "composer": draft, "outboundConfirmation": None,
         "outboundAvailable": True, "attachmentsAvailable": True, "mediaPreparing": False,
         "draftAttachments": [attachment], "voiceState": "idle", "voiceDurationSeconds": 0,
+        "voiceAvailable": True, "voiceMessage": "",
         "selectedAttachment": None, "error": "", "outboundMessage": "", "healthy": True}
     window.setInitialProperties({"controller": controller, "viewModel": model})
     window.setSource(QUrl.fromLocalFile(str(Path("bmo/qt/qml/IMessageRelayView.qml").resolve())))
@@ -89,6 +90,22 @@ with tempfile.TemporaryDirectory(prefix="bmo-attachment-qml-") as directory:
     bottom = review.mapToScene(QPointF(0, review.property("height"))).y()
     assert 350 <= bottom <= 420, bottom
     snapshot("photo")
+    model = dict(model, draftAttachments=[], voiceAvailable=False,
+                 voiceMessage="Voice recording is unavailable.")
+    root.setProperty("viewModel", model)
+    pump()
+    assert not recorder.property("enabled") and picker.property("enabled")
+    model = dict(model, voiceAvailable=True, voiceState="starting", voiceMessage="Preparing microphone…")
+    root.setProperty("viewModel", model)
+    pump()
+    assert recorder.property("text") == "STOP RECORDING"
+    assert recorder.property("enabled") and not review.property("enabled")
+    assert QMetaObject.invokeMethod(recorder, "clicked")
+    assert controller.requests[-1] == ("relay_stop_voice", "")
+    model = dict(model, voiceState="stopping", voiceMessage="Finishing recording…")
+    root.setProperty("viewModel", model)
+    pump()
+    assert not recorder.property("enabled") and not review.property("enabled")
     model = dict(model, draftAttachments=[], voiceState="recording", voiceDurationSeconds=12)
     root.setProperty("viewModel", model)
     pump()

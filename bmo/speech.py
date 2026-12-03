@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import json
 import select
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -224,6 +226,11 @@ class WakeWordDetector:
         )
         pending_audio = np.empty(0, dtype=np.int16)
         recovering_overflow = False
+        diagnostic_chunks = 0
+        diagnostic_peak = 0
+        diagnostic_score = 0.0
+        diagnostic_max_ms = 0.0
+        diagnostic_reported = False
 
         with sd.InputStream(**stream_args) as stream:
             print(
@@ -285,13 +292,20 @@ class WakeWordDetector:
                         ].astype(int)
                         model_audio = model_audio[indices]
 
-                    current_max = int(np.max(np.abs(model_audio)))
+                    current_max = int(np.max(np.abs(model_audio.astype(np.int32))))
                     # OpenWakeWord is a streaming model. Feed quiet chunks too so
                     # its temporal context matches real time instead of joining
                     # unrelated loud fragments from different moments.
+                    started = time.perf_counter() if not diagnostic_reported else 0.0
                     self.model.predict(model_audio)
+                    if not diagnostic_reported:
+                        diagnostic_chunks += 1
+                        diagnostic_peak = max(diagnostic_peak, current_max)
+                        diagnostic_max_ms = max(diagnostic_max_ms, (time.perf_counter() - started) * 1000)
                     for model_name in self.model.prediction_buffer.keys():
                         score = list(self.model.prediction_buffer[model_name])[-1]
+                        if not diagnostic_reported:
+                            diagnostic_score = max(diagnostic_score, float(score))
                         if score > 0.1:
                             print(
                                 f"\r[Oww] Score: {score:.3f} | Vol: "
@@ -307,6 +321,17 @@ class WakeWordDetector:
                             )
                             self.model.reset()
                             return
+                    if not diagnostic_reported and diagnostic_chunks >= 25:
+                        print("[AUDIO] Wake input: " + json.dumps({
+                            "input_rate": input_rate,
+                            "model_rate": self.SAMPLE_RATE,
+                            "model_chunk_frames": target_chunk_size,
+                            "model_chunks": diagnostic_chunks,
+                            "peak_pcm16": diagnostic_peak,
+                            "max_score": round(diagnostic_score, 4),
+                            "max_inference_ms": round(diagnostic_max_ms, 1),
+                        }, sort_keys=True), flush=True)
+                        diagnostic_reported = True
 
 
 def extract_json_from_text(text: str) -> dict[str, Any] | None:

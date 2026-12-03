@@ -1,6 +1,7 @@
 """Invented outgoing attachments and microphone-recorder lifecycle coverage."""
 
 from dataclasses import replace
+from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 import json
@@ -297,50 +298,196 @@ class AttachmentViewTests(unittest.TestCase):
         self.assertEqual(self.view.payload()["voiceState"], "idle")
         self.prepare.assert_not_called()
 
+    def test_unavailable_microphone_disables_only_voice_and_opens_no_capture(self):
+        self.view._voice_recorder_factory = None
+        self.assertFalse(self.view.payload()["voiceAvailable"])
+        self.assertTrue(self.view.payload()["attachmentsAvailable"])
+        self.assertIn("unavailable", self.view.payload()["voiceMessage"])
+        with patch("bmo.features.imessage_relay.outbound.voice.VoiceRecorder") as recorder:
+            self.view.handle_action("relay_record_voice", "")
+            recorder.assert_not_called()
+        self.assertEqual(self.view.payload()["voiceState"], "idle")
+        self.prepare.assert_not_called()
+
+    def test_runtime_microphone_is_passed_to_capture_and_start_failure_releases_it(self):
+        self.view._voice_recorder_factory = None
+        self.view._microphone = Mock()
+        self.assertTrue(self.view.payload()["voiceAvailable"])
+        with patch("bmo.features.imessage_relay.outbound.voice.VoiceRecorder", return_value=self.recorder) as recorder:
+            self.recorder.start.side_effect = RuntimeError("invented start failure")
+            self.view.handle_action("relay_record_voice", "")
+            self.assertIs(recorder.call_args.kwargs["microphone"], self.view._microphone)
+        self.recorder.close.assert_called_once_with()
+        self.assertEqual(self.view.payload()["voiceState"], "idle")
+        self.view.confirm_outbound.assert_not_called()
+
+    def test_starting_capture_can_be_stopped_but_cannot_prepare_a_send(self):
+        self.view.handle_action("relay_record_voice", "")
+        self.recorder.state = "starting"
+        self.assertIn("Preparing", self.view.payload()["voiceMessage"])
+        self.view.handle_action("relay_review_text", json.dumps({"recipient": "+15555550100", "text": ""}))
+        self.prepare.assert_not_called()
+        self.view.handle_action("relay_stop_voice", "")
+        self.recorder.stop.assert_called_once_with()
+
+    def test_production_recorder_uses_runtime_device_then_returns_it_after_stop(self):
+        from bmo.audio_input import MicrophoneCoordinator
+        microphone = MicrophoneCoordinator(7, 44100)
+        self.addCleanup(microphone.close)
+        self.view._voice_recorder_factory = None
+        self.view._microphone = microphone.scoped()
+        waiting = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        reads = 0
+        def read(frames):
+            nonlocal reads
+            reads += 1
+            if reads > 1:
+                waiting.set()
+                if not release.wait(2):
+                    raise RuntimeError("invented stalled stream")
+            return b"\x01\x00" * frames, False
+        raw = Mock(read=read)
+        backend = Mock(__enter__=Mock(return_value=raw), __exit__=Mock(return_value=False))
+        with patch("bmo.audio.choose_input_samplerate", return_value=44100), \
+             patch("sounddevice.RawInputStream", return_value=backend) as input_stream:
+            with microphone.runtime_input() as listening:
+                self.assertTrue(listening)
+                self.view.handle_action("relay_record_voice", "")
+                self.assertTrue(microphone.capture_requested.wait(1))
+                input_stream.assert_not_called()
+            self.assertTrue(waiting.wait(2))
+            self.view.handle_action("relay_stop_voice", "")
+            release.set()
+            recorder = self.view._voice_recorder
+            recorder._thread.join(2)
+            self.assertFalse(recorder._thread.is_alive())
+            self.assertEqual(recorder.state, "ready")
+            self.assertEqual(recorder.duration_ms, 50)
+            self.assertEqual(input_stream.call_args.kwargs["device"], 7)
+            backend.__exit__.assert_called_once()
+            self.assertFalse(microphone.capture_requested.is_set())
+            with microphone.runtime_input() as resumed:
+                self.assertTrue(resumed)
+            self.assertEqual(self.view.payload()["draftAttachments"][0]["media_category"], "audio")
+            path = recorder.path
+            self.view.handle_action("relay_clear_attachments", "")
+            self.assertFalse(path.parent.exists())
+        self.prepare.assert_not_called()
+        self.view.confirm_outbound.assert_not_called()
+
 
 class VoiceRecorderLifecycleTests(unittest.TestCase):
-    def test_capture_is_explicit_bounded_and_releases_session_and_private_file(self):
-        from PySide6 import QtMultimedia
+    def recorder(self, *, blocks=2, sample=b"\x01\x00", error=None):
         from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
-        capture = Mock()
-        microphone = Mock()
-        backend = Mock()
-        recorder_type = Mock(return_value=backend)
-        recorder_type.RecorderState.StoppedState = "stopped"
+        stream = Mock(sample_rate=8000)
+        calls = 0
+        released = threading.Event()
+        @contextmanager
+        def capture(cancelled):
+            def read():
+                nonlocal calls
+                calls += 1
+                if error is not None:
+                    raise error
+                if blocks is not None and calls >= blocks:
+                    cancelled.set()
+                return sample * 400
+            stream.read.side_effect = read
+            try:
+                yield stream
+            finally:
+                released.set()
+        microphone = Mock(capture=Mock(side_effect=capture))
         changed = Mock()
-        with patch.object(QtMultimedia.QMediaDevices, "defaultAudioInput", return_value=Mock(isNull=lambda: False)), \
-             patch.object(QtMultimedia, "QAudioInput", return_value=microphone), \
-             patch.object(QtMultimedia, "QMediaCaptureSession", return_value=capture), \
-             patch.object(QtMultimedia, "QMediaRecorder", recorder_type):
-            recorder = VoiceRecorder(changed)
-            backend.record.assert_not_called()
-            recorder.start()
-            backend.record.assert_called_once_with()
-            recorder.path.write_bytes(b"invented capture fixture")
-            recorder._duration_changed(300000)
-            backend.stop.assert_called_once_with()
-            recorder._state_changed("stopped")
-            recorder._duration_changed(300001)
-            self.assertEqual(recorder.state, "ready")
-            self.assertEqual(recorder.path.stat().st_mode & 0o777, 0o600)
-            path = recorder.path
-            recorder.close()
-            recorder.close()
-            self.assertFalse(path.exists())
-            capture.setRecorder.assert_called_with(None)
-            capture.setAudioInput.assert_called_with(None)
-            backend.deleteLater.assert_called_once_with()
-            microphone.deleteLater.assert_called_once_with()
-            capture.deleteLater.assert_called_once_with()
+        recorder = VoiceRecorder(changed, microphone=microphone)
+        self.addCleanup(recorder.close)
+        return recorder, microphone, released, changed
 
-    def test_missing_microphone_constructs_no_capture_resources(self):
-        from PySide6 import QtMultimedia
+    def finish(self, recorder):
+        recorder.start()
+        recorder._thread.join(timeout=2)
+        self.assertFalse(recorder._thread.is_alive())
+
+    def test_capture_is_explicit_and_releases_device_and_private_file(self):
+        recorder, microphone, released, changed = self.recorder()
+        microphone.capture.assert_not_called()
+        self.finish(recorder)
+        self.assertTrue(released.is_set())
+        self.assertEqual(recorder.state, "ready")
+        self.assertEqual(recorder.duration_ms, 100)
+        self.assertEqual(recorder.path.stat().st_mode & 0o777, 0o600)
+        with wave.open(str(recorder.path), "rb") as recording:
+            self.assertEqual((recording.getnchannels(), recording.getsampwidth(), recording.getframerate()), (1, 2, 8000))
+            self.assertEqual(recording.getnframes(), 800)
+        path = recorder.path
+        recorder.close()
+        recorder.close()
+        self.assertFalse(path.exists())
+        self.assertFalse(path.parent.exists())
+        self.assertGreaterEqual(changed.call_count, 2)
+
+    def test_recording_stops_at_five_minutes_without_waiting_for_backend_duration_signal(self):
+        recorder, microphone, released, changed = self.recorder(blocks=None)
+        self.finish(recorder)
+        self.assertEqual(recorder.state, "ready")
+        self.assertEqual(recorder.duration_ms, 300000)
+        with wave.open(str(recorder.path), "rb") as recording:
+            self.assertEqual(recording.getnframes(), 8000 * 300)
+        self.assertTrue(released.is_set())
+
+    def test_input_failure_releases_capture_and_removes_partial_file(self):
+        from bmo.audio_input import MicrophoneError
+        for failure, code in ((MicrophoneError("microphone_input_overflow"), "outbound_voice_input_overflow"),
+                              (RuntimeError("invented private backend detail"), "outbound_voice_recording_failed")):
+            with self.subTest(code=code):
+                recorder, microphone, released, changed = self.recorder(error=failure)
+                self.finish(recorder)
+                self.assertEqual((recorder.state, recorder.error_code), ("error", code))
+                self.assertTrue(released.is_set())
+                self.assertFalse(recorder.path.exists())
+
+    def test_silent_or_empty_capture_is_not_available_for_review(self):
+        for sample, code in ((b"\x00\x00", "outbound_voice_silent"), (b"", "outbound_voice_recording_failed")):
+            with self.subTest(code=code):
+                recorder, microphone, released, changed = self.recorder(sample=sample)
+                self.finish(recorder)
+                self.assertEqual((recorder.state, recorder.error_code), ("error", code))
+                self.assertFalse(recorder.path.exists())
+                self.assertTrue(released.is_set())
+
+    def test_close_during_delayed_read_cancels_callbacks_and_worker_cleans_file(self):
         from bmo.features.imessage_relay.outbound.voice import VoiceRecorder
-        with patch.object(QtMultimedia.QMediaDevices, "defaultAudioInput", return_value=Mock(isNull=lambda: True)), \
-             patch.object(QtMultimedia, "QMediaCaptureSession") as capture:
-            with self.assertRaisesRegex(RuntimeError, "microphone_unavailable"):
-                VoiceRecorder(Mock())
-            capture.assert_not_called()
+        entered = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        changed = Mock()
+        @contextmanager
+        def capture(cancelled):
+            def read():
+                entered.set()
+                if not release.wait(2):
+                    raise RuntimeError("invented input stalled")
+                return b"\x01\x00" * 400
+            try:
+                yield Mock(sample_rate=8000, read=read)
+            finally:
+                finished.set()
+        recorder = VoiceRecorder(changed, microphone=Mock(capture=capture))
+        self.addCleanup(recorder.close)
+        self.addCleanup(release.set)
+        recorder.start()
+        self.assertTrue(entered.wait(2))
+        path = recorder.path
+        recorder.close()
+        callbacks = changed.call_count
+        release.set()
+        recorder._thread.join(timeout=2)
+        self.assertFalse(recorder._thread.is_alive())
+        self.assertTrue(finished.is_set())
+        self.assertFalse(path.parent.exists())
+        self.assertEqual(changed.call_count, callbacks)
 
     def test_qml_attachment_controls_fit_and_route_only_explicit_actions(self):
         root = Path(__file__).resolve().parents[1]

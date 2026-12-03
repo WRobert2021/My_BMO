@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import json
 import unittest
 from unittest.mock import patch
 
@@ -257,6 +258,38 @@ class WakeWordStreamingTests(unittest.TestCase):
             )
         self.assertEqual(stream.read_calls, 1)
         self.assertEqual(model.predict_calls, [])
+
+    def test_wake_input_diagnostic_is_bounded_and_reports_full_model_chunks(self) -> None:
+        shutdown = threading.Event()
+        class ListeningModel(_TriggeringModel):
+            def predict(self, audio):
+                super().predict(audio)
+                self.prediction_buffer["wakeword"] = [0.025]
+                if len(self.predict_calls) >= 30:
+                    shutdown.set()
+        model = ListeningModel()
+        detector = self._detector(model)
+        # 44.1 kHz fallback reads must still accumulate 80 ms of real input,
+        # then deliver exactly 1280 samples at the 16 kHz model rate.
+        stream = _InputStream([(np.full(1024, -32768, dtype=np.int16), False)] * 110)
+        with patch("bmo.speech.sd.InputStream", return_value=stream), \
+             patch("bmo.speech.select.select", return_value=([], [], [])), \
+             patch("builtins.print") as printed:
+            detector._listen_loop({"samplerate": 44100, "channels": 1,
+                "dtype": "int16", "blocksize": 1024, "device": None},
+                1024, detector.CHUNK_SIZE, True, threading.Event(), shutdown)
+        reports = [call.args[0] for call in printed.call_args_list
+                   if str(call.args[0]).startswith("[AUDIO] Wake input: ")]
+        self.assertEqual(len(reports), 1)
+        report = json.loads(reports[0].split(": ", 1)[1])
+        self.assertEqual(set(report), {"input_rate", "model_rate", "model_chunk_frames",
+            "model_chunks", "peak_pcm16", "max_score", "max_inference_ms"})
+        self.assertEqual((report["input_rate"], report["model_rate"], report["model_chunk_frames"]),
+                         (44100, 16000, 1280))
+        self.assertEqual(report["model_chunks"], 25)
+        self.assertEqual(report["peak_pcm16"], 32768)
+        self.assertEqual(report["max_score"], 0.025)
+        self.assertTrue(all(len(block) == 1280 for block in model.predict_calls))
 
 
 class JsonExtractionTests(unittest.TestCase):

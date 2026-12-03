@@ -26,6 +26,11 @@ proof of target compatibility. `setup.sh` is the owned installer and
 - Linux Python 3.13 uses OpenWakeWord 0.6 in ONNX-only mode; installer
   verification must instantiate the configured model, not merely import the
   package.
+- Runtime/feature microphone capture shares the existing sounddevice backend
+  and configured device through `bmo.audio_input`. Relay voice no longer opens
+  an independent Qt default input; Qt Multimedia remains required for media
+  playback. No dependency changed. Real ALSA capture/handoff is still a Pi
+  acceptance check; see [microphone capture](../shared/microphone_capture.md).
 
 ## Dependency changes
 

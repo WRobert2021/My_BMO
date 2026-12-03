@@ -496,14 +496,14 @@ Item {
                 }
                 Button {
                     objectName: "relayRecordVoiceButton"
-                    text: viewModel.voiceState === "recording" ? "STOP RECORDING"
+                    text: viewModel.voiceState === "recording" || viewModel.voiceState === "starting" ? "STOP RECORDING"
                           : (viewModel.voiceState === "ready" ? "RE-RECORD" : "RECORD VOICE")
-                    enabled: viewModel.voiceState !== "stopping"
+                    enabled: viewModel.voiceAvailable === true && viewModel.voiceState !== "stopping"
                              && ((viewModel.draftAttachments || []).length === 0 || viewModel.voiceState !== "idle")
                     onClicked: {
-                        if (viewModel.voiceState !== "recording")
+                        if (viewModel.voiceState !== "recording" && viewModel.voiceState !== "starting")
                             messageField.text = ""
-                        root.send(viewModel.voiceState === "recording" ? "relay_stop_voice" : "relay_record_voice")
+                        root.send(viewModel.voiceState === "recording" || viewModel.voiceState === "starting" ? "relay_stop_voice" : "relay_record_voice")
                     }
                 }
                 Button {
@@ -516,9 +516,10 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                visible: viewModel.voiceState === "recording" || viewModel.voiceState === "stopping" || viewModel.voiceState === "error"
-                text: viewModel.voiceState === "error" ? "Recording failed. Try recording again."
-                      : "Recording: " + (viewModel.voiceDurationSeconds || 0) + " seconds (maximum 5 minutes)"
+                visible: viewModel.voiceState === "starting" || viewModel.voiceState === "recording"
+                         || viewModel.voiceState === "stopping" || viewModel.voiceState === "error"
+                         || viewModel.voiceAvailable !== true
+                text: viewModel.voiceMessage || ""
                 color: viewModel.voiceState === "error" ? "#a52a41" : "#31586d"
                 font.pixelSize: 12
             }
@@ -555,7 +556,7 @@ Item {
                 Button {
                     objectName: "relayReviewMessageButton"
                     text: "REVIEW"
-                    enabled: viewModel.mediaPreparing !== true && viewModel.voiceState !== "recording" && viewModel.voiceState !== "stopping"
+                    enabled: viewModel.mediaPreparing !== true && viewModel.voiceState !== "starting" && viewModel.voiceState !== "recording" && viewModel.voiceState !== "stopping"
                     onClicked: root.send(
                         "relay_review_text",
                         JSON.stringify({
