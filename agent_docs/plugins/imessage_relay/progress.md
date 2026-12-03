@@ -1,13 +1,13 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: iPhone-native ChatKit attachment preparation
-state: attachment_candidate_0_1_11_locally_verified_phone_update_pending
-next_action: Apply the native-only 0.1.10-to-0.1.11 update using native_sender/ATTACHMENT_CHATKIT.md, reload SpringBoard, preflight, and restart the relay. Existing kiosk/Python files need no update. Separately review one new photo attempt; if preparation fails, collect version-2 media-import.status before restart/another media command. Verify recipient receipt before video/voice/reply gates. Keep rollback artifacts; reactions remain next implementation after attachment acceptance.
+current_chapter: photo send reported successful; Pi voice overflow recovery
+state: photo_send_reported_successful_voice_listener_fix_locally_verified_pi_update_pending
+next_action: Update kiosk bmo/speech.py and restart BMO, then record a short voice clip, stop, and listen before a separately reviewed one-shot send. This correction requires no iPhone update. Verify recipient playback/duration, video, and media-reply placement. Keep rollback artifacts; reactions remain next implementation after attachment acceptance.
 last_verified: 2026-12-02
-last_physical_acceptance: 2026-12-01
-physical_acceptance_provenance: operator reported replies working; full earlier new-text evidence is 2026-10-02
-last_operator_report: 2026-12-02, same 0.1.10 diagnostic api=contextual/result=nil/path=source/error=apple_media_import_missing; no attachment acceptance
+last_physical_acceptance: 2026-12-02
+physical_acceptance_provenance: operator reported photo sent without error after 0.1.12 procedure; exact installed version/GUID/recipient receipt not independently inspected; full earlier new-text evidence is 2026-10-02
+last_operator_report: 2026-12-02, photo sent without error; Pi voice-test console shows normal Qt WAV recording startup plus repeated wake-word input overflows, beginning before recording; no separate kiosk/send error supplied
 device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media/composition/conversation methods and signatures on 2026-12-02
 
 ## Stage index
@@ -20,7 +20,7 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies accepted as below; persistence import failed through 0.1.10; ChatKit 0.1.11 locally verified; physical attachment gates and reactions remain open |
+| 13 | in progress | text/replies and photo success reported as below; 0.1.12 native identity validation; Pi voice overflow recovery locally verified; video/voice/media-reply gates and reactions remain open |
 | 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
 
 ## Accepted baseline
@@ -31,6 +31,10 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
   reported “replies are working” on 2026-12-01. New device/version/GUID/thread/
   receipt details were not independently inspected. This accepts reported
   reply functionality, not the complete Stage 13 matrix.
+- After receiving the `0.1.12` native registered-file update procedure, the
+  operator reported a picture sent without error on 2026-12-02. This records
+  reported photo functionality; exact installed version, outgoing GUID, phone
+  history, and recipient receipt were not independently inspected.
 - Deployment, lookup correction, earlier checks, and retired experiments are in
   [Stage 13 history](history/stage_13.md). The current implementation does not
   reuse any consumed physical-send authorization.
@@ -41,13 +45,14 @@ The operator requested photo, video, and audio sending, then clarified audio as
 **microphone recording**, not existing audio-file selection. This expands the
 written Stage 13 scope to recorded voice.
 
-- Candidate `0.1.11` retains one-recipient new/reply attachment sending from `0.1.8`.
+- Candidate `0.1.12` retains one-recipient new/reply attachment sending from `0.1.8`.
   The kiosk selects up to ten photos/videos (512 MiB total), previews them,
   accepts an optional caption, and shows exact recipient/attachment review.
 - Voice has explicit record, stop, listen, discard, and re-record controls,
   bounded to five minutes and sent alone without a caption. Qt capture is
   lazy; the existing ffmpeg/libopus encoder converts private WAV to Opus CAF.
-  Actual Pi capture and iPhone voice playback/duration remain unverified.
+  Pi logs now show Qt starting WAV capture; audible recording and iPhone voice
+  playback/duration remain unverified.
 - Cancellable background preparation hashes exact bytes. No upload/send occurs
   before the one-shot SEND confirmation. Generated voice files are cleaned;
   selected originals are preserved. A completed preparation notification cannot
@@ -75,53 +80,78 @@ written Stage 13 scope to recorded voice.
   service startup still text-preflights independently so optional media failure
   cannot stop accepted text or incoming delivery.
 
-## Current iPhone media pipeline
+## Current registered-file validation
 
-- The operator's `0.1.10` diagnostic confirms the conversation-aware persistence
-  call returned nil while the source-cache path remained. Repeated reports of
-  that same JSON are not evidence of additional sends. The helper stopped
-  before `sendMessage:`; the old API's internal rejection reason is unknown.
-- Earlier quality-flag/conversation theories and their fake objects were not
-  proof of Apple behavior. They did not fix physical import. Their history
-  remains opt-in; do not promote those assumptions into acceptance evidence.
-- A resource-free Python inspector was added under phone `native_sender/`.
-  The operator ran it over SSH stdin (no phone files installed). It confirmed
-  iOS 15.1, ChatKit loaded, media-object/normal-and-audio composition factories,
-  exact-chat conversation lookup, and native message construction signatures.
-- `0.1.11` uses that iPhone ChatKit pipeline on the main thread. Apple owns
-  import, registration, message-body attributes, and the native voice flag.
-  Project code verifies the returned ordered GUIDs, exact registered Apple-store
-  file sizes/hashes on the worker, explicit reply thread, and unchanged
-  destination/paths/message identity before its sole `IMChat sendMessage:` call.
-  Missing registered paths and source-cache/preview-only paths still fail.
-- The mobile-owned source cache moves to
-  `/var/mobile/Library/Caches/com.bmo.imessage-relay.sender` (0700/files 0600),
-  separate from rootless IPC. Request/startup/removal cleanup stays explicit.
-  No project code writes Apple's store or loosens private staging permissions.
-- Failed preparation writes bounded version-2 diagnostics (`api=chatkit`, stage,
-  result kind, path relation, error code) to the same mode-0600 runtime status
-  file. It contains no real paths/identifiers/content and cannot affect sending.
-- The retired persistence stubs now model the observed nil result and must
-  never be called. Native tests cover photos/video/voice/replies, missing and
-  cache-only registered paths, changed bytes, destination/thread changes,
-  uncertainty, cache/diagnostic cleanup, and symlink/hardlink protection.
-- API availability and fake-object success do not establish real import,
-  preview/transcoding behavior, recipient playback, or delivery. All physical
-  attachment gates remain open. No new public wire/schema or kiosk change.
+- The operator's `0.1.11` diagnostic is ChatKit/registered_file/media_object/
+  outside/apple_media_import_outside_store. The native object/registration path
+  was reached; a hardcoded permanent-SMS-store prefix stopped verification
+  before file ownership/bytes were checked. The actual folder was not exposed.
+  No send occurred on that attempt. The later operator-reported photo success
+  followed the `0.1.12` procedure; private path/owner/hash data was not inspected.
+- The permanent-directory requirement was an implementation assumption.
+  `0.1.12` binds authorization to the native transfer GUID created by this
+  exact ChatKit composition, native-process file ownership, safe permissions,
+  exact approved size/hash, and stable file identity. Public commands still
+  contain no path. Merely naming a file cannot authorize it.
+- Registered paths must be absolute and outside the entire helper cache,
+  including renamed copies. Open read-only/nonblocking/no final symlink
+  following; require regular file, owner-readable, no group/world write, and
+  owner matching native/mobile UID. Missing/native-mismatched/unsafe files fail
+  before hashing. Size/hash and device/inode/owner/group/mode/mtime must match.
+- The private in-memory identity snapshot is rechecked after `canSendMessage:`
+  immediately before the final deadline and sole send. Native GUID/path,
+  destination/thread, message identity/audio flag, and outgoing evidence gates
+  remain. No direct Apple-store write, permission change, or automatic retry.
+- Version-3 mode-0600 diagnostics add only boolean/null check outcomes to bounded
+  API/stage/result/path-relation/error enums. No real path/name, IDs, owner UID,
+  inode, size, digest, or content is logged. Earlier diagnostic versions remain
+  history. Diagnostic failure cannot affect sending.
+- The registered-outside-SMS positive regression failed with `0.1.11` before
+  the change. New tests retain cache/preview/missing/symlink rejection, add
+  owner/permission/type policy, size and same-size hash failures, renamed helper
+  copies, and post-verification metadata changes at `canSendMessage:`. This is
+  local evidence, not physical delivery/receipt/playback acceptance.
+- ChatKit APIs/call shapes, owned mobile cache lifecycle, public wire/schema 2,
+  four phone Python files, and kiosk runtime remain unchanged. The actual API
+  signatures were operator-verified on iOS 15.1. Photo success is now operator-
+  reported; video/voice/media-reply gates remain open. Prior candidate history
+  is opt-in below.
+
+## Pi voice-test console and wake-word recovery
+
+- The supplied log contains normal Qt/FFmpeg WAV recorder startup messages,
+  not a native attachment-import error. Wake-word input overflow warnings
+  begin before the first recorder starts. It does not prove Qt capture failed
+  or establish device contention as the cause.
+- The shared wake-word listener reset its model on every overflow. Installed
+  OpenWakeWord rebuilds feature buffers during reset, allowing another lost
+  input block while capture continues and sustaining a reset/overflow cycle.
+  `bmo/speech.py` now resets/logs once per consecutive burst and drains lost
+  blocks without inference until an uninterrupted read. It discards partial
+  input across gaps; separate later bursts reset again. Existing menu/PTT/
+  shutdown arbitration, device selection, and voice formats are unchanged.
+- An invented stream that overflows after each reset reproduces failed recovery
+  before the fix and recovers afterward. Tests also check independent bursts,
+  no spliced audio, and a menu interrupt during recovery. No microphone or
+  phone was accessed. Only the kiosk needs this correction; record/stop/listen
+  is the next physical check before any separately reviewed send.
 
 ## Deployment, cleanup, and remaining gates
 
 - The initial `0.1.8` source installation is `launcher.py`,
   `springboard_outbound.py`, `outbound_protocol.py`, and `outbound_state.py`.
   `native_sender/ATTACHMENTS.md` owns that baseline/schema-aware rollback.
-  `native_sender/ATTACHMENT_CHATKIT.md` owns the current native-only `0.1.11`
+  `native_sender/ATTACHMENT_REGISTERED_FILES.md` owns the current native-only `0.1.12`
   copy/install, preflight, service restart, staging cleanup, and immediate
-  package rollback. It expects the installed helper to be `0.1.10`.
+  package rollback. It expects the installed helper to be `0.1.11`; the new
+  photo-success report follows that procedure, so do not reinstall for this
+  kiosk-only overflow correction.
 - Current packages/instructions/license/checksums are under
-  `/tmp/be_more_chatkit_attachments_20261202/update/`; the matching archive is
-  `/tmp/be_more_chatkit_attachments_20261202/bmo-chatkit-0.1.11.tar.gz`.
-  Retain the `0.1.10` native bundle under
-  `/tmp/be_more_attachment_chat_import_20261201/` for immediate rollback, plus
+  `/tmp/be_more_registered_media_20261202/update/`; the matching archive is
+  `/tmp/be_more_registered_media_20261202/bmo-registered-media-0.1.12.tar.gz`.
+  Retain the `0.1.11` bundle under `/tmp/be_more_chatkit_attachments_20261202/`
+  for immediate rollback, plus the `0.1.10` bundle under
+  `/tmp/be_more_attachment_chat_import_20261201/` and
   the earlier `0.1.9` bundle under `/tmp/be_more_attachment_import_fix_20261201/`.
   The initial source snapshot and rollback baseline remain under
   `/tmp/be_more_attachment_native_20261201/update/`; the same content is in
@@ -136,7 +166,7 @@ written Stage 13 scope to recorded voice.
   was removed previously; phone cleanup has not been reported complete.
 - No live phone access, deployment, microphone recording, physical send, or
   recipient playback was performed by this implementation. Device preflight,
-  real Pi touch/capture/audio, photo/video/voice delivery and media-reply thread
+  real Pi touch/capture/audio, photo recipient evidence, video/voice delivery and media-reply thread
   placement require operator verification. Stage 13 remains open.
 - Reaction add, then remove, is the remaining implementation after attachment
   acceptance. Every new physical action needs its own exact reviewed target/
@@ -144,15 +174,23 @@ written Stage 13 scope to recorded voice.
 
 ## Verification
 
-- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. With no kiosk
-  runtime change at this step, the complete primary relay run
-  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider tests/test_imessage_*.py`
-  passed **197 tests, 2 skipped, 52 subtests** in 10.16s. Optional local-snapshot
-  tests skipped because ignored snapshots were unavailable. The last full BMO
-  run (912 tests/2 skips/10037 subtests) is the unchanged `0.1.9` checkpoint.
+- Existing BMO `.venv`: CPython 3.13.12; Pi target remains 3.13.5. The shared
+  listener change required the full suite. With `PYTHONDONTWRITEBYTECODE=1`,
+  `.venv/bin/python -B -m pytest -q --tb=short -p no:cacheprovider` passed
+  **915 tests, 2 skipped, 10037 subtests** in 22.47s. The optional ignored-
+  snapshot tests remain skipped. No dependency changed.
+- Narrow `tests/test_speech.py tests/test_imessage_outbound_attachments.py`
+  passed **30 tests, 12 subtests** in 2.50s before the full run. The new
+  recovery/burst regressions failed against the old listener (**2 failed,
+  7 passed**) before the fix. Detailed output is under
+  `/tmp/be_more_audio_overflow_{before,narrow,full}_20261202.log`.
+- The earlier complete primary relay run passed **197 tests, 2 skipped,
+  52 subtests** in 10.12s for the native `0.1.12` correction. The current full
+  suite above includes those contracts; no phone runtime change was needed
+  for the subsequent Pi listener correction.
 - Existing phone `.venv`: CPython 3.9.6; deployed target remains 3.9.9. Final
   `.venv/bin/python -B -m unittest discover -s tests -q` passed **145 tests**
-  in 2.795s. Runs used local socket access for invented fixtures, never the
+  in 2.835s. Runs used local socket access for invented fixtures, never the
   phone. The native fixture and four metadata-inspector tests passed before
   full verification.
 - Narrow checks ran before full suites. Coverage includes shared audio wire
@@ -162,7 +200,7 @@ written Stage 13 scope to recorded voice.
   source integrity, recorder lifecycle, and real QML controls/GUI-thread routing.
   A native retained-handle leak was caught with a weak-reference check and fixed
   using typed ARC alloc/init; the original new-text path was preserved.
-- Package `0.1.11` built with existing Theos/ldid for arm64 and arm64e. Build
+- Package `0.1.12` built with existing Theos/ldid for arm64 and arm64e. Build
   outputs, module cache, and staging stayed under the task's `/tmp` directory.
   No external dependency was added/upgraded/removed. UniformTypeIdentifiers is
   a system framework compatible with the existing iOS 15 minimum. ChatKit is
@@ -174,12 +212,11 @@ written Stage 13 scope to recorded voice.
   `tests/test_imessage_outbound_attachments.py` and its QML probe, existing
   outbound/runtime contracts, and phone `tests/test_springboard_attachments.py`
   plus `tests/native_attachments.m`.
-- Current logs: `/tmp/be_more_chatkit_bmo_relay_20261202.log`,
-  `/tmp/be_more_chatkit_phone_full_20261202.log`, and
-  `/tmp/be_more_chatkit_native_build_20261202.log`. Focused logs are
-  `/tmp/be_more_chatkit_native_narrow_20261202.log` and
-  `/tmp/be_more_media_api_inspection_tests_20261202.log`.
-  Prior candidate checks/failures remain in [Stage 13 history](history/stage_13.md).
+- Current logs: `/tmp/be_more_registered_media_bmo_relay_20261202.log`,
+  `/tmp/be_more_registered_media_phone_full_20261202.log`, and
+  Focused/regression logs are `/tmp/be_more_registered_media_narrow_20261202.log`
+  and `/tmp/be_more_registered_media_before_20261202.log` (expected old-prefix
+  failure). Prior checks/failures remain in [Stage 13 history](history/stage_13.md).
 
 ## Issue-list and continuation notes
 

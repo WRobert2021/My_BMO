@@ -226,3 +226,34 @@ rollback under `/tmp/be_more_attachment_chat_import_20261201/`,
 `/tmp/be_more_attachment_chat_phone_full.log`,
 `/tmp/be_more_attachment_chat_bmo_relay.log`, and
 `/tmp/be_more_attachment_chat_native_build.log`.
+
+## ChatKit permanent-store-prefix candidate 0.1.11 (rejected before sending)
+
+The operator reported `api=chatkit`, `stage=registered_file`,
+`result=media_object`, `path=outside`, `apple_media_import_outside_store`,
+version 2 on 2026-12-02. This reaches the native registered-file check, but the
+permanent-SMS-directory prefix rejected it before owner/byte verification.
+No send occurred; the actual path and file metadata were not exposed. Treating
+that directory as the only valid registered location was an implementation
+assumption, not a validated safety boundary.
+
+Current `0.1.12` replaces that assumption with native GUID provenance, exact
+approved bytes, private native-owner regular files, helper-cache exclusion, and
+file identity checked immediately before send. The actual live file must still
+pass those checks; this report is not attachment acceptance. The `0.1.11`
+archive remains immediate rollback under `/tmp/be_more_chatkit_attachments_20261202/`.
+Its local checks were 145 phone tests, 197 relay tests/two snapshot skips/52
+subtests, and arm64/arm64e build. Related logs use
+`/tmp/be_more_chatkit_{phone_full,bmo_relay,native_build}_20261202.log`.
+
+## Registered-file helper 0.1.12: reported photo success
+
+After receiving the `0.1.12` copy/install/preflight/cleanup procedure, the
+operator reported on 2026-12-02 that the picture was sent without error.
+This records operator-reported photo functionality; installed version, exact
+outgoing GUID/history, and recipient receipt were not independently inspected.
+Video, recorded-voice playback/duration, and media-reply placement remain open.
+The operator then tested recording and supplied Pi console logs showing normal
+Qt/FFmpeg WAV capture startup and repeated wake-word input overflow warnings,
+which began before recording. Current progress owns the kiosk-only listener
+recovery correction and its remaining physical verification.

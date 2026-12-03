@@ -36,6 +36,14 @@ requests.
 `bmo.runtime_extensions` remain toolkit-neutral. Concrete audio, model, archive,
 and presentation implementations are injected or composed by the runtime.
 
+`bmo.speech.WakeWordDetector` discards discontinuous microphone blocks and any
+partial model input. Reset and warn once per consecutive overflow burst, then
+drain lost blocks without inference or another reset until an uninterrupted
+read arrives. Repeated resets rebuild upstream feature buffers while capture
+continues and can sustain an overflow loop on the Pi. Menu/PTT/shutdown checks
+remain active during recovery; a later independent burst resets again. This
+does not change microphone selection, recording formats, or phone sending.
+
 ## Threads and resources
 
 The runtime owns the assistant worker and speech worker. Audio stream cleanup
@@ -63,4 +71,5 @@ reported without preventing remaining cleanup.
 
 Primary tests: `tests/test_runtime_loop.py`, `tests/test_runtime_voice.py`,
 `tests/test_runtime_extensions.py`, `tests/test_runtime_menu.py`,
-`tests/test_interaction_failure_recovery.py`, and `tests/test_qt_shell.py`.
+`tests/test_interaction_failure_recovery.py`, `tests/test_speech.py`, and
+`tests/test_qt_shell.py`.

@@ -25,11 +25,15 @@ replies are implemented/tested locally. After receiving the `0.1.7` correction
 and update procedure, the operator reported replies working on 2026-12-01.
 The operator then authorized photo/video/audio sending and selected microphone
 recording for audio. The initial `0.1.8` photo attempt failed before sending.
-The `0.1.10` diagnostic still reported no import. Candidate `0.1.11` uses the
+The `0.1.10` diagnostic still reported no import. Candidate `0.1.12` uses the
 iPhone ChatKit media/composition pipeline confirmed by a second operator probe,
-retaining registered-file size/hash checks and explicit destination/thread
-validation. Its deployment, real Pi microphone
-capture, native phone import, and physical attachment acceptance remain pending.
+using native registered-file owner/permission/identity/size/hash checks and
+explicit destination/thread validation. After receiving the update procedure,
+the operator reported a photo sent without error on 2026-12-02. Device/version,
+exact GUID, and recipient receipt were not independently inspected. Video,
+recorded-voice playback, and media-reply acceptance remain pending. Pi console
+logs during voice testing exposed a wake-word overflow-reset loop; the shared
+listener now resets once per consecutive burst while discarding lost audio.
 Reactions remain unfinished. Stage 14 is
 planned but not authorized.
 
@@ -113,19 +117,28 @@ sender, direction/type, existing chat, recipient, and routing without requiring
 a populated chat cache. Lookup/database failures have distinct content-free
 codes and kiosk wording. The operator subsequently reported replies working;
 exact device/version/GUID/thread/receipt details were not independently audited.
-Current candidate `0.1.11` adds descriptor-based photo/video/recorded-voice
+Current candidate `0.1.12` adds descriptor-based photo/video/recorded-voice
 sending, including explicit media replies. Persistence candidates through
 `0.1.10` failed before sending; the operator's diagnostic confirmed nil/source-
 cache. A read-only SSH-stdin probe then confirmed iOS 15.1 ChatKit factories.
 Media objects and a fresh normal/audio composition are prepared on the main
 thread. Apple owns native message-body/voice-flag construction and registration.
-The worker verifies exact registered Apple-store files, then the helper checks
+The worker verifies exact registered native files and their owner/permissions,
+then the helper checks
 the same recipient/chat/thread/paths/message identity before the sole send.
 The source cache is mobile-owned Library/Caches (0700/files 0600), cleaned per
-request/startup/removal. Version-2 runtime diagnostics contain only bounded
-stage/result/path-relation/error enums; diagnostic failure cannot affect send.
+request/startup/removal. Version-3 runtime diagnostics contain bounded
+stage/result/path-relation/error enums and boolean/null file-check outcomes; diagnostic failure cannot affect send.
 The standalone `native_sender/inspect_media_api.py` is import/resource-free.
-Groups/reactions remain rejected; wire/schema 2 and kiosk runtime are unchanged.
+Groups/reactions remain rejected; wire/schema 2 and phone Python runtime are
+unchanged by the native correction.
+The `0.1.11` prefix-only rejection reached a native registered file outside the
+presumed permanent SMS store, before ownership/hash checks. That directory
+assumption is retired. `0.1.12` requires native GUID provenance, private native-
+owner regular files, exact approved bytes, no helper-cache/source paths, and a
+final unchanged-identity check after sendability. No client filesystem path is
+accepted and no private permission is relaxed. Operator-reported photo success
+is recorded in progress; the other physical attachment gates remain open.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -197,8 +210,10 @@ remains the recorded 2026-10-02 evidence. The operator subsequently confirmed
 phone `0.1.6` installed, SpringBoard reloaded, preflight ready, relay running,
 and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
-the `0.1.11` attachment correction still needs deployment/physical acceptance and
-reaction implementation remains open.
+the operator subsequently reported photo sending without error after the
+`0.1.12` procedure. Video/voice/media-reply acceptance and reaction
+implementation remain open. Pi voice capture needs another physical check
+after the shared wake-word overflow recovery update.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

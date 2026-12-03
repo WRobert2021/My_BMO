@@ -14,10 +14,14 @@ receiving the update procedure. Exact device/version/GUID/thread/receipt
 evidence was not independently rechecked. Candidate `0.1.8` implements photo,
 video, and microphone-recorded voice sending locally, including media replies.
 The persistence-import candidates through `0.1.10` failed before sending;
-operator diagnostics confirmed nil/source-cache. Current candidate `0.1.11`
+operator diagnostics confirmed nil/source-cache. Current helper `0.1.12`
 uses iPhone ChatKit media/composition APIs separately confirmed on iOS 15.1.
-Its deployment and physical attachment acceptance remain pending. Groups and
-reactions still fail before native sending.
+It verifies native registered-file identity and approved bytes instead of
+requiring the presumed permanent-store directory. After the update procedure,
+the operator reported a photo sent without error on 2026-12-02. Exact device/
+version/GUID/recipient evidence was not independently rechecked. Video, voice,
+and media-reply acceptance remain open. Groups and reactions still fail before
+native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
 Groups, carrier delivery receipts, and Stage 14 polish are
@@ -153,7 +157,10 @@ The kiosk selects up to ten supported photos/videos with optional caption or
 records one voice clip up to five minutes, without caption/mixed attachments.
 Record, stop, listen, discard, review, and SEND are explicit. WAV capture and
 Opus CAF conversion are private and temporary; the existing ffmpeg encoder is
-used. Hashing/conversion runs off the Qt thread and cancelled/expired drafts
+used. Qt/FFmpeg WAV-muxer console lines indicate recording startup, not an
+import/send error. The separate runtime wake-word listener discards lost input
+and resets once per consecutive overflow burst; its recovery cannot establish
+whether a voice recording is audible. Hashing/conversion runs off the Qt thread and cancelled/expired drafts
 release generated files while preserving selected originals. Confirmed sends
 are service-owned. A bounded status-only poll can resolve slow native imports.
 
@@ -167,25 +174,31 @@ composition are built on the main thread as required by these iPhone APIs;
 Apple owns import, registration, body attributes, and the audio-message flag.
 No ChatKit send method or direct persistence primitive is invoked.
 
-The worker requires every native registered transfer GUID/path to reference a
-real Apple-store file whose size and SHA-256 match the reviewed source. A
-preview URL or source-cache path cannot satisfy registration. The mobile-owned
-source cache is `/var/mobile/Library/Caches/com.bmo.imessage-relay.sender`
-(0700/files 0600); requests/startup/removal clean owned data explicitly.
-Before its sole `IMChat sendMessage:` call, the helper revalidates the exact
-iMessage chat/recipient, explicit reply thread, native registered paths, message
-identity/transfer GUIDs, and native audio flag. Missing or changed evidence
-fails before sending; post-call uncertainty never retries. Exact outgoing GUID
-plus every nonempty linked attachment GUID and no recorded Apple error remain
-required for `sent`.
+The worker binds each file to its exact native transfer GUID from the fresh
+composition. The path must be absolute and outside the whole helper cache;
+preview URLs cannot substitute for native registration. Require regular file,
+native/mobile UID ownership, owner-readable/no group-world write permissions,
+reviewed byte count/SHA-256, and stable device/inode/owner/group/mode/mtime.
+The permanent SMS-store prefix was retired after `0.1.11` rejected a native
+registered path solely for being outside it, before ownership/hash checks.
+Location is not path authority: only Apple's registry for this command's
+freshly composed GUID can supply the path, never the public caller.
 
-Failed preparation can write bounded version-2 `media-import.status` metadata
-under the native IPC runtime: API/stage/result-kind/path-relation/error-code
-enums only, never real paths/identifiers/content. It is mode 0600; next media
-command/startup/removal clear it. Diagnostic failure cannot affect sending;
-symlink/hardlink overwrite is rejected. The old persistence theories and fake
-objects were not evidence of actual Apple behavior; see history for failed
-candidates and progress for the current physical gates.
+The mobile-owned source cache remains
+`/var/mobile/Library/Caches/com.bmo.imessage-relay.sender` (0700/files 0600), with
+request/startup/removal cleanup. Before the sole `IMChat sendMessage:` call,
+the helper revalidates exact iMessage chat/recipient/thread, native GUID/path,
+message/audio identity, and private file-identity snapshot after sendability,
+then checks the deadline. Missing/unsafe/changed files fail before sending;
+uncertainty never retries. Exact outgoing GUID plus every nonempty joined
+attachment GUID and no recorded Apple error are required for `sent`.
+
+Failed preparation writes bounded version-3 `media-import.status` metadata:
+API/stage/result/path-relation/error enums and boolean/null proof outcomes.
+No real paths/names, IDs, owner UIDs, file identities/sizes/digests, or content
+are logged. Mode 0600; next media command/startup/removal clear it. Diagnostic
+failure cannot affect sending; symlink/hardlink overwrite is rejected. Previous
+candidate assumptions are historical, not physical acceptance evidence.
 
 Phone relay-owned state migrates atomically from schema 1 to 2 for audio,
 preserving existing command identity/state and resumable upload bytes/offsets.
@@ -308,5 +321,7 @@ working `0.1.7` package for rollback. Candidate `0.1.8` now implements the
 operator-requested photo/video/recorded-voice paths and passes local tests and
 the native build. Phone-project `native_sender/ATTACHMENTS.md` owns the frozen
 update snapshot, guarded installation/preflight, schema-aware rollback, and
-cleanup. Real Pi microphone capture and each physical attachment path remain
-unverified. Reaction add/remove is the remaining implementation afterward.
+cleanup. The later `0.1.12` registered-file update was followed by operator-
+reported photo success. Real Pi voice audibility/playback, video, and media-
+reply placement remain unverified. Reaction add/remove is the remaining
+implementation afterward.

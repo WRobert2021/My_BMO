@@ -170,6 +170,94 @@ class WakeWordStreamingTests(unittest.TestCase):
         self.assertEqual(len(model.predict_calls), 1)
         self.assertEqual(model.reset_calls, 2)
 
+    def test_overflow_caused_by_model_reset_can_drain_and_recover(self) -> None:
+        model = _TriggeringModel()
+        detector = self._detector(model)
+
+        class ResetBacklogStream(_InputStream):
+            """Simulate input accumulating during an expensive model reset."""
+
+            def __init__(self) -> None:
+                super().__init__([])
+                self.observed_resets = 0
+
+            def read(self, frames: int) -> tuple[np.ndarray, bool]:
+                self.read_calls += 1
+                if self.read_calls > 5:
+                    raise AssertionError("model resets prevent audio recovery")
+                overflow = self.read_calls == 1 or model.reset_calls != self.observed_resets
+                self.observed_resets = model.reset_calls
+                return np.full(frames, self.read_calls, dtype=np.int16), overflow
+
+        stream = ResetBacklogStream()
+        with patch("builtins.print") as printed:
+            self._listen(detector, stream, input_rate=detector.SAMPLE_RATE,
+                         input_chunk_size=detector.CHUNK_SIZE, use_resampling=False)
+
+        self.assertEqual(stream.read_calls, 3)
+        self.assertEqual(model.reset_calls, 2)  # One discontinuity, then the trigger.
+        self.assertEqual(len(model.predict_calls), 1)
+        np.testing.assert_array_equal(model.predict_calls[0],
+                                      np.full(detector.CHUNK_SIZE, 3, dtype=np.int16))
+        warnings = [call for call in printed.call_args_list if "Input overflow" in str(call)]
+        self.assertEqual(len(warnings), 1)
+
+    def test_separate_overflow_bursts_each_reset_once_without_splicing_audio(self) -> None:
+        class SecondPredictionTriggers(_TriggeringModel):
+            def predict(self, audio: np.ndarray) -> None:
+                super().predict(audio)
+                self.prediction_buffer["wakeword"] = [float(len(self.predict_calls) == 2)]
+
+        model = SecondPredictionTriggers()
+        detector = self._detector(model)
+        half = detector.CHUNK_SIZE // 2
+        stream = _InputStream([
+            (np.full(half, 1, dtype=np.int16), False),
+            (np.full(half, 2, dtype=np.int16), True),
+            (np.full(half, 3, dtype=np.int16), True),
+            (np.full(half, 4, dtype=np.int16), False),
+            (np.full(half, 5, dtype=np.int16), False),
+            (np.full(half, 6, dtype=np.int16), True),
+            (np.full(half, 7, dtype=np.int16), True),
+            (np.full(half, 8, dtype=np.int16), False),
+            (np.full(half, 9, dtype=np.int16), False),
+        ])
+        with patch("builtins.print") as printed:
+            self._listen(detector, stream, input_rate=detector.SAMPLE_RATE,
+                         input_chunk_size=half, use_resampling=False)
+
+        self.assertEqual(model.reset_calls, 3)  # Two discontinuities, then the trigger.
+        self.assertEqual(len(model.predict_calls), 2)
+        for audio, values in zip(model.predict_calls, ((4, 5), (8, 9))):
+            np.testing.assert_array_equal(audio, np.repeat(values, half).astype(np.int16))
+        warnings = [call for call in printed.call_args_list if "Input overflow" in str(call)]
+        self.assertEqual(len(warnings), 2)
+
+    def test_menu_can_interrupt_overflow_recovery_before_another_audio_read(self) -> None:
+        alternate_event = threading.Event()
+
+        class MenuDuringReset(_TriggeringModel):
+            def reset(self) -> None:
+                super().reset()
+                alternate_event.set()
+
+        model = MenuDuringReset()
+        detector = self._detector(model)
+        stream = _InputStream([(np.ones(detector.CHUNK_SIZE, dtype=np.int16), True)])
+        with (
+            patch("bmo.speech.sd.InputStream", return_value=stream),
+            patch("bmo.speech.select.select", return_value=([], [], [])),
+            self.assertRaisesRegex(StopIteration, "ALTERNATE"),
+        ):
+            detector._listen_loop(
+                {"samplerate": detector.SAMPLE_RATE, "channels": 1, "dtype": "int16",
+                 "blocksize": detector.CHUNK_SIZE, "device": None},
+                detector.CHUNK_SIZE, detector.CHUNK_SIZE, False, threading.Event(),
+                alternate_event=alternate_event,
+            )
+        self.assertEqual(stream.read_calls, 1)
+        self.assertEqual(model.predict_calls, [])
+
 
 class JsonExtractionTests(unittest.TestCase):
     def test_extracts_first_complete_object_from_model_wrapping(self) -> None:

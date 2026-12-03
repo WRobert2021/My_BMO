@@ -32,13 +32,17 @@ the phone's Messages database during normal operation.
 Stage 13 outbound remains experimental. New single-recipient iMessage text has
 passed the complete kiosk-confirmation-to-recipient path through the
 SpringBoard helper. After the `0.1.7` lookup correction/update procedure, the
-operator reported replies working on 2026-12-01. Candidate `0.1.11` implements
+operator reported replies working on 2026-12-01. Candidate `0.1.12` implements
 photo/video selection and microphone-recorded voice sending, with previews and
 confirmation. After the persistence import also failed with `0.1.10`, it uses
 the iPhone ChatKit media/composition APIs confirmed on the operator's iOS 15.1
-phone, while verifying registered files before sending. Local tests/builds pass;
-correction deployment and physical media acceptance remain pending. Reaction
-add/remove remains unfinished.
+phone. Registered files require native GUID, owner/permission, exact-byte, and
+unchanged-identity checks; the presumed permanent-store prefix is retired.
+The operator reported a photo sent without error after the `0.1.12` update
+procedure. Video, recorded-voice playback, and media-reply acceptance remain
+open. Pi wake-word overflow recovery now resets once per burst instead of
+repeatedly rebuilding the model while capture continues. Reaction add/remove
+remains unfinished.
 
 Safety boundaries:
 

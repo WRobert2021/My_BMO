@@ -264,21 +264,31 @@ The operator subsequently confirmed that contextual call returned nil/source.
 Candidate `0.1.11` uses the iPhone ChatKit URL-media/composition/conversation
 factories whose signatures were separately verified on the same iOS 15.1 phone.
 Apple constructs the message and ordered transfer GUIDs; the helper verifies
-the exact registered Apple-store files and explicit destination/thread before
+the exact registered native files and explicit destination/thread before
 the sole `IMChat sendMessage:`. It never accepts preview/cache-only paths as
 registered files. Request/response bodies and schema 2 remain unchanged.
 
+The `0.1.11` physical report reached a native registered path and failed only
+the presumed permanent-store prefix, before ownership/hash checks. `0.1.12`
+replaces that assumption with native GUID provenance, regular native/mobile-
+owned file, safe permissions, exact size/hash, and stable identity through the
+send boundary. The entire helper cache remains excluded. Callers gain no path
+field or arbitrary-file capability; wire shapes and schema 2 are unchanged.
+
 On failed preparation, native-owned `media-import.status` may contain at most
-1024 bytes with exactly `version: 2`, `api: "chatkit"`, `stage`, `result`, `path`,
-and `error_code`. Stage is `destination`, `media_object`, `composition`,
-`message`, or `registered_file`.
-Here `path` is only a relation enum (`missing`, `relative`, `source`, `store`,
-`outside`), never a filesystem path. `result` is
+1024 bytes with exactly `version: 3`, `api: "chatkit"`, `stage`, `result`, `path`,
+`error_code`, and `checks`. Stage remains `destination`, `media_object`,
+`composition`, `message`, or `registered_file`. Path is a relation enum:
+`missing`, `relative`, `source`, `helper_cache`, `store`, `outside`; never a real
+path. `outside` alone is informational, not rejection. Result remains
 `nil`/`media_object`/`string`/`url`/`dictionary`/`array`/`number`/`other`.
-Older helpers use version 1 without stage and with `contextual`/`not_called`.
-The diagnostic is mode 0600,
-cleared at startup, next media command, and package removal, and is best-effort.
-This is a content-free operator diagnostic, not a command/status wire change.
+Checks can be empty or contain boolean/null (not checked) outcomes for
+`registered_transfer`, `native_guid`, `outside_helper_cache`, `regular_file`,
+`owner_match`, `safe_permissions`, `size_match`, `hash_match`, `stable_file`.
+No raw file metadata/content is included. Older helper versions lack some
+fields; do not interpret old diagnostic schemas as the new policy.
+The file is mode 0600, cleared on startup/next media command/removal, and
+best-effort. This operator diagnostic is not a command/status wire change.
 
 Submitted media responses contain the usual five native fields plus
 `attachment_guids`, a unique exact-length list. Failures, uncertainties, and

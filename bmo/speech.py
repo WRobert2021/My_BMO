@@ -223,6 +223,7 @@ class WakeWordDetector:
             else target_chunk_size
         )
         pending_audio = np.empty(0, dtype=np.int16)
+        recovering_overflow = False
 
         with sd.InputStream(**stream_args) as stream:
             print(
@@ -250,13 +251,21 @@ class WakeWordDetector:
                     if shutdown_event and shutdown_event.is_set():
                         return
                     if overflow:
-                        print(
-                            "[AUDIO] Input overflow; discarding stale audio.",
-                            flush=True,
-                        )
                         pending_audio = np.empty(0, dtype=np.int16)
-                        self.model.reset()
+                        # Model reset rebuilds feature buffers and can itself
+                        # take longer than an audio block on the Pi. Repeating
+                        # it on every lost block can sustain the overflow.
+                        # Reset once per discontinuity, then drain without
+                        # inference until a read supplies uninterrupted audio.
+                        if not recovering_overflow:
+                            recovering_overflow = True
+                            print(
+                                "[AUDIO] Input overflow; discarding stale audio.",
+                                flush=True,
+                            )
+                            self.model.reset()
                         continue
+                    recovering_overflow = False
                 except Exception as exc:
                     raise RuntimeError(f"Audio read failed: {exc}") from exc
 
