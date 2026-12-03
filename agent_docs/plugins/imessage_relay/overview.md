@@ -17,7 +17,8 @@ from a jailbroken iPhone to the kiosk with durable ACKs and stable-ID
 idempotency. Production incoming flow is event-driven phone-to-kiosk push; the
 kiosk never mounts, copies, or polls Apple's Messages database.
 
-Stage 12 incoming delivery is complete. Stage 13 outbound is in progress. A
+Stages 12 incoming delivery and 13 outbound are accepted. Stage 13 completion
+was recorded on 2026-12-03 from operator reports and local fault tests. A
 new, single-recipient iMessage text has passed the complete production path,
 including kiosk confirmation, authenticated phone submission, exact outgoing
 GUID evidence, phone history, and recipient delivery. Explicit single-recipient
@@ -33,11 +34,12 @@ the operator reported a photo sent without error on 2026-12-02. Device/version,
 exact GUID, and recipient receipt were not independently inspected. The kiosk
 later gained bounded upload recovery after intermittent video failures. On
 2026-12-03 the operator reported videos now sending, closing the reported
-video-send blocker. Recipient playback/duration/sync, exact media-reply
-placement, and the remaining device failure matrix still need acceptance. Pi
-console
-logs during voice testing exposed a wake-word overflow-reset loop. The first
-recovery fix did not restore recording/activation on the Pi. Voice now uses
+video-send blocker. The operator then confirmed photo/video/recorded-voice
+reply placement and full received video/voice playback, sound/sync, and duration.
+The five supplied offline/reconnect, restart, cancellation, duplicate, and
+temporary-file cleanup checks also passed by report, completing Stage 13.
+Pi console logs during voice testing exposed a wake-word overflow-reset loop.
+The first recovery fix did not restore recording/activation on the Pi. Voice now uses
 the runtime's configured microphone through an exclusive scoped provider,
 with sample-count duration and cooperative wake resumption. Wake inference
 retains its existing model/threshold and full 80 ms windows, with bounded
@@ -45,10 +47,9 @@ input diagnostics. A later stopped-BMO Pi comparison confirmed that explicit
 250 ms blocking input removed overflows in both short wake/voice trials; the
 current capture uses those settings with host-selected blocks. The operator
 subsequently reported recorded-audio sending and Hey BMO activation working.
-Recipient voice playback/duration, received video sound/sync, media-reply
-placement, and long-running Pi verification remain open. Ordinary request
-capture then remained LISTENING for
-the operator's roughly ten-second observation. That older core callback path
+The acceptance covers the reported device checks, not unobserved endurance
+conditions. Ordinary request capture had remained LISTENING for the operator's
+roughly ten-second observation. That older core callback path
 now shares the buffered reader, with sample/elapsed bounds and a visible
 Transcribing state. On 2026-12-03 the operator reported that fix working; the
 post-wake request-capture blocker is closed by operator acceptance.
@@ -167,7 +168,7 @@ assumption is retired. `0.1.12` requires native GUID provenance, private native-
 owner regular files, exact approved bytes, no helper-cache/source paths, and a
 final unchanged-identity check after sendability. No client filesystem path is
 accepted and no private permission is relaxed. Operator-reported photo success
-is recorded in progress; the other physical attachment gates remain open.
+and final video/voice/reply/playback acceptance are recorded in progress.
 
 The kiosk pre-fills reply addressing, previews the original message, preserves
 edits during status refresh, and clears the draft when the target changes.
@@ -247,14 +248,18 @@ and kiosk code updated/restarted, then reported replies working after the
 the operator subsequently reported photo sending without error after the
 `0.1.12` procedure and recorded audio sending after the buffered-microphone
 update. Wake activation also passed by operator report/log. Video sending was
-subsequently reported working on 2026-12-03. Recipient video/voice playback and
-exact media-reply placement remain open.
+subsequently reported working on 2026-12-03. The final report confirmed all
+three attachment reply types linked to the original message, full recipient
+video/voice playback with video sound in sync, and the five supplied manual
+outage/restart/cancel/duplicate/cache checks. Stage 13 is complete from that
+operator acceptance and local fault coverage. New live GUIDs, exact installed
+versions, and raw cache counts were not independently audited.
 Ordinary request capture after wake was also reported fixed on 2026-12-03.
-Stage 13 now ends after its remaining text/media acceptance and device checks;
-native/UI reaction add/remove moves to Stage 16. Stage 14 will add sender-based
+Native/UI reaction add/remove remains Stage 16. Stage 14 will add sender-based
 conversation history. Stage 15's Address Book is a separate, independently
 enabled BMO app with its own store/UI and optional neutral name lookup; it is
 not implemented. Stage 17 retains media/speech/local-management polish.
+Stage 14 is planned and requires explicit implementation authorization.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

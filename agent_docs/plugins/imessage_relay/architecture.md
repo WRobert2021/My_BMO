@@ -187,7 +187,11 @@ path-free descriptor handoff, native private-cache copies, Apple-owned import,
 and exact message/attachment evidence. Its phone database migration admits
 audio while preserving the durable ledger; deployment/physical attachment
 acceptance was initially open. Later operator reports accepted photo and
-recorded-audio sends after `0.1.12`; remaining device checks are in progress.
+recorded-audio sends after `0.1.12`. The final 2026-12-03 report confirmed video
+sending, original-message placement for all three media-reply types, complete
+recipient playback/sync/duration, and the supplied offline/restart/cancel/
+duplicate/cache checks. Stage 13 is accepted from those operator reports and
+local fault tests; see [progress](progress.md) for evidence and limits.
 The roadmap now defers outbound reactions to Stage 16 rather than Stage 13.
 
 ## Planned conversation and Address Book ownership

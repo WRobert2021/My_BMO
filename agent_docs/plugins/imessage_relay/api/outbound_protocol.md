@@ -180,11 +180,11 @@ items retain the stable message, chat, and participant identifiers needed to
 prepare an explicit reply or reaction. Enabled plugin registration wires the
 text/media client into the UI only when `outbound_enabled` is true. A local
 SpringBoard-injected helper and strict `pi-bmo` Unix-socket client now implement
-single-recipient text/reply sending and the locally verified attachment
-candidate, including exact outgoing-GUID evidence. The executor is connected
+single-recipient text/reply and attachment sending, including exact outgoing-
+GUID evidence. The executor is connected
 only to an exact opt-in launcher tuple. The
-tracked production launchd/sudoers definitions select it. At the last recorded
-physical acceptance on 2026-10-02, native package `0.1.5` and those definitions
+tracked production launchd/sudoers definitions select it. At the earlier fully
+audited new-text acceptance on 2026-10-02, native package `0.1.5` and those definitions
 were installed; the strengthened content-free SpringBoard preflight returned
 `ready`, accepted no recipient or content, and
 performed no send. The production phone relay was then verified running. The
@@ -193,6 +193,14 @@ outgoing-GUID evidence, appeared in the phone's Messages history, and reached
 the recipient. Its one-shot authorization is consumed. Later messages and all
 media and reaction physical execution remain separately gated. The operator
 later reported replies working after the `0.1.7` update procedure.
+
+The final 2026-12-03 operator report accepts photo/video/recorded-voice sends,
+all three media-reply types targeting the intended original, recipient
+playback/sync/duration, and the supplied five manual fault/cleanup checks.
+Stage 13 is complete from these reports and local fault coverage. New live
+GUIDs, exact installed versions, and raw cache counts were not independently
+audited. Current evidence/limits and the separate Stage 14 gate are in
+[progress](../progress.md); no callable or wire contract changed for acceptance.
 
 ## Local explicit-reply bridge extension
 

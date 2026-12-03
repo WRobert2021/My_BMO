@@ -29,8 +29,9 @@ and pushes normalized events to the kiosk's authenticated durable receiver.
 The kiosk builds its own receipt database and never mounts, copies, or polls
 the phone's Messages database during normal operation.
 
-Stage 13 outbound remains experimental. New single-recipient iMessage text has
-passed the complete kiosk-confirmation-to-recipient path through the
+Stage 13 outbound was accepted on 2026-12-03 from operator reports and the
+local fault tests. The relay remains experimental. New single-recipient
+iMessage text has passed the complete kiosk-confirmation-to-recipient path through the
 SpringBoard helper. After the `0.1.7` lookup correction/update procedure, the
 operator reported replies working on 2026-12-01. Candidate `0.1.12` implements
 photo/video selection and microphone-recorded voice sending, with previews and
@@ -40,8 +41,11 @@ phone. Registered files require native GUID, owner/permission, exact-byte, and
 unchanged-identity checks; the presumed permanent-store prefix is retired.
 The operator reported a photo sent without error after the `0.1.12` update
 procedure, then recorded audio sending and Hey BMO activation after the
-microphone correction. Video, recipient voice playback/duration, and media-reply
-acceptance remain open. Voice recording uses BMO's configured microphone with exclusive
+microphone correction. The final operator report confirms video sending,
+photo/video/recorded-voice replies to the intended original message, received
+video sound/sync, full voice playback, and all five supplied offline/reconnect,
+restart, cancellation, duplicate-prevention, and temporary-file cleanup checks.
+Voice recording uses BMO's configured microphone with exclusive
 access, sample-count duration, and cooperative wake-listener resume. Wake and
 voice blocking input now request 250 ms of buffering after the operator's Pi
 comparison eliminated the observed overflows. Model windows remain 80 ms;
@@ -53,9 +57,9 @@ this request-capture correction working on the Pi on 2026-12-03. See the
 The updated roadmap puts sender-based conversation threads in Stage 14, a
 standalone Address Book BMO app in Stage 15, outbound reaction add/remove in
 Stage 16, and the remaining media/speech/local-management polish in Stage 17.
-Reactions no longer block Stage 13; its remaining media/device acceptance still
-applies. The Address Book is planned, not implemented, and the relay will use
-only optional contact-name lookup. See the
+Reactions were excluded from the accepted Stage 13 scope. Future stages require
+separate implementation authorization. The Address Book is planned, not
+implemented, and the relay will use only optional contact-name lookup. See the
 [stage definitions](agent_docs/plugins/imessage_relay/roadmap.md).
 
 Safety boundaries:

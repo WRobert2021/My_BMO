@@ -24,9 +24,13 @@ requiring the presumed permanent-store directory. After the update procedure,
 the operator reported a photo sent without error on 2026-12-02. Exact device/
 version/GUID/recipient evidence was not independently rechecked. On 2026-12-02
 the operator also reported recorded-audio sending working after the Pi input
-buffer correction. Recipient voice playback/duration, video, and media-reply
-acceptance remain open. Groups and reactions still fail before
-native sending.
+buffer correction. On 2026-12-03 the operator confirmed video sending, all
+photo/video/recorded-voice replies linked to the intended original message,
+full received video/voice playback with video sound in sync, and all five
+supplied offline/reconnect, restart, cancellation, duplicate, and runtime-cache
+checks. Stage 13 is complete from these reports and local fault coverage;
+exact new live GUIDs/installed versions/raw counts were not independently
+audited. Groups and reactions still fail before native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
 Groups and carrier delivery receipts are outside the current scope. Later
@@ -349,6 +353,8 @@ the native build. Phone-project `native_sender/ATTACHMENTS.md` owns the frozen
 update snapshot, guarded installation/preflight, schema-aware rollback, and
 cleanup. The later `0.1.12` registered-file update was followed by operator-
 reported photo success, followed by recorded-audio send success after the Pi
-capture fix. Recipient voice playback/duration, video, and media-reply placement
-remain unverified. Outbound reaction add/remove is deferred to Stage 16 and
-does not block Stage 13 text/media acceptance.
+capture fix. The final 2026-12-03 operator report accepted video sending,
+all media-reply placement, recipient playback/sync/duration, and the supplied
+five-case manual fault/cleanup checklist. Current evidence and limits are in
+[progress](../progress.md); Stage 13 is complete. Outbound reaction add/remove
+remains Stage 16. Stage 14 is planned, not started.
