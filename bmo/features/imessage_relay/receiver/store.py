@@ -13,6 +13,8 @@ import threading
 import time
 from uuid import uuid4
 
+from ..conversations import CONVERSATION_TABLES, ConversationIndex, create_conversation_schema
+
 from .protocol import (
     MAX_ATTACHMENT_CHUNK_BYTES,
     ReconciliationCandidate,
@@ -22,7 +24,7 @@ from .protocol import (
 )
 
 
-RECEIVER_SCHEMA_VERSION = 2
+RECEIVER_SCHEMA_VERSION = 3
 RECEIVER_APPLICATION_ID = 0x494D4B52  # ASCII "IMKR"
 
 
@@ -141,6 +143,7 @@ class ReceiverStateStore:
             connection.row_factory = sqlite3.Row
             self._connection = connection
             self._initialize_or_validate(created)
+            self._upgrade_conversations()
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA synchronous = FULL")
             connection.execute("PRAGMA journal_mode = WAL")
@@ -277,6 +280,7 @@ class ReceiverStateStore:
                         "DELETE FROM pending_events WHERE event_id = ?",
                         (envelope.event_id,),
                     )
+                    ConversationIndex(connection).event(envelope.event_json, envelope.event_digest)
                     connection.execute("COMMIT")
                     return IngestResult.ACCEPTED
 
@@ -334,6 +338,7 @@ class ReceiverStateStore:
                         when,
                     ),
                 )
+                ConversationIndex(connection).event(envelope.event_json, envelope.event_digest)
                 connection.execute("COMMIT")
                 return IngestResult.ACCEPTED
             except EventConflictError:
@@ -342,7 +347,7 @@ class ReceiverStateStore:
             except AttachmentStoreError:
                 _rollback(connection)
                 raise
-            except sqlite3.Error as exc:
+            except (sqlite3.Error, ValueError, KeyError, TypeError) as exc:
                 _rollback(connection)
                 raise ReceiverStoreError("event could not be committed") from exc
 
@@ -387,6 +392,50 @@ class ReceiverStateStore:
             )
             for row in rows
         )
+
+    def conversations(self, *, before=None, after=None, limit=30):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).conversations(before=before, after=after, limit=limit)
+
+    def conversation(self, conversation_id):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).conversation(conversation_id)
+
+    def conversation_page(self, conversation_id, *, before=None, after=None, limit=30):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).page(conversation_id, before=before, after=after, limit=limit)
+
+    def conversation_message(self, message_id):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).message(message_id)
+
+    def conversation_reactions(self, message_id):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).reactions(message_id)
+
+    def mark_conversation_read(self, conversation_id, sequence):
+        with self._lock:
+            ConversationIndex(self._require_connection()).mark_read(conversation_id, sequence)
+
+    def outbox_history_checkpoint(self, source_key):
+        with self._lock:
+            return ConversationIndex(self._require_connection()).checkpoint(source_key)
+
+    def sync_outbox_history(self, source_key, changes):
+        connection = self._require_connection()
+        with self._lock:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                ConversationIndex(connection).apply_changes(source_key, changes)
+                connection.execute("COMMIT")
+            except (sqlite3.Error, ValueError, KeyError, TypeError):
+                _rollback(connection)
+                raise ReceiverStoreError("outgoing history could not be synchronized") from None
+
+    def has_observed_outgoing(self):
+        with self._lock:
+            return self._require_connection().execute("""SELECT 1 FROM conversation_entries
+                WHERE direction = 'outgoing' AND payload_kind = 'event' LIMIT 1""").fetchone() is not None
 
     def begin_attachment_upload(
         self,
@@ -699,7 +748,7 @@ class ReceiverStateStore:
             tables = {
                 str(row[0])
                 for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
                 )
             }
             if created or (application_id == 0 and user_version == 0 and not tables):
@@ -750,7 +799,7 @@ class ReceiverStateStore:
                     CREATE INDEX attachment_uploads_status
                         ON attachment_uploads(status, updated_at_ms);
                     PRAGMA application_id = {RECEIVER_APPLICATION_ID};
-                    PRAGMA user_version = {RECEIVER_SCHEMA_VERSION};
+                    PRAGMA user_version = 2;
                     COMMIT;
                     """
                 )
@@ -788,14 +837,16 @@ class ReceiverStateStore:
                     ) WITHOUT ROWID;
                     CREATE INDEX attachment_uploads_status
                         ON attachment_uploads(status, updated_at_ms);
-                    PRAGMA user_version = {RECEIVER_SCHEMA_VERSION};
+                    PRAGMA user_version = 2;
                     COMMIT;
                     """
                 )
-                user_version = RECEIVER_SCHEMA_VERSION
+                user_version = 2
                 tables = version_one | {"pending_events", "attachment_uploads"}
             expected = version_one | {"pending_events", "attachment_uploads"}
-            if user_version != RECEIVER_SCHEMA_VERSION:
+            if user_version == RECEIVER_SCHEMA_VERSION:
+                expected |= CONVERSATION_TABLES
+            if user_version not in {2, RECEIVER_SCHEMA_VERSION}:
                 raise ReceiverStoreSchemaError("receiver database schema is unsupported")
             if tables != expected:
                 raise ReceiverStoreSchemaError("receiver database schema is incomplete")
@@ -806,6 +857,33 @@ class ReceiverStateStore:
             raise
         except sqlite3.Error as exc:
             raise ReceiverStoreSchemaError("receiver database schema could not be validated") from exc
+
+
+    def _upgrade_conversations(self):
+        connection = self._require_connection()
+        if connection.execute("PRAGMA user_version").fetchone()[0] == RECEIVER_SCHEMA_VERSION:
+            return
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            create_conversation_schema(connection)
+            index = ConversationIndex(connection)
+            cursor = connection.execute("""SELECT event_json, event_digest FROM received_events
+                ORDER BY received_at_ms, event_id""")
+            while rows := cursor.fetchmany(200):
+                for row in rows:
+                    connection.execute("SAVEPOINT conversation_legacy_row")
+                    try:
+                        index.event(str(row["event_json"]), str(row["event_digest"]))
+                    except (ValueError, KeyError, TypeError):
+                        # Preserve unsafe legacy receipts byte-for-byte, but
+                        # do not display them (the old feed also skipped them).
+                        connection.execute("ROLLBACK TO conversation_legacy_row")
+                    connection.execute("RELEASE conversation_legacy_row")
+            connection.execute(f"PRAGMA user_version = {RECEIVER_SCHEMA_VERSION}")
+            connection.execute("COMMIT")
+        except (sqlite3.Error, ValueError, KeyError, TypeError):
+            _rollback(connection)
+            raise ReceiverStoreSchemaError("conversation history migration failed") from None
 
 
 def _validated_path(value: Path | str) -> Path:

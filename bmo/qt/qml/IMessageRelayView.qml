@@ -10,6 +10,11 @@ Item {
     required property var viewModel
     property var displayedMessages: []
     property string displayedMessagesJson: ""
+    property var displayedConversations: []
+    property string displayedConversationsJson: ""
+    property string displayedPageKey: ""
+    property bool syncingMessages: false
+    property bool threaded: viewModel.conversationMode === true
 
     FileDialog {
         id: attachmentDialog
@@ -41,26 +46,98 @@ Item {
     function syncMessages() {
         let nextMessages = viewModel.messages || []
         let serialized = JSON.stringify(nextMessages)
-        if (serialized === displayedMessagesJson)
+        let nextPage = String(viewModel.historyPageKey || "")
+        let changedPage = nextPage !== displayedPageKey
+        if (serialized === displayedMessagesJson && !changedPage)
             return
 
         let previousY = messageList.contentY
-        let preservePosition = displayedMessagesJson !== "" && !messageList.atYBeginning
+        let wasAtEnd = messageList.atYEnd
+        let preservePosition = displayedMessagesJson !== "" && !changedPage
+            && (root.threaded ? !wasAtEnd : !messageList.atYBeginning)
+        let oldIndex = visibleMessageIndex()
+        let oldItem = oldIndex >= 0 ? messageList.itemAtIndex(oldIndex) : null
+        let oldKey = oldIndex >= 0 ? messageKey(displayedMessages[oldIndex]) : ""
+        let oldOffset = oldItem ? oldItem.y - previousY : 0
+        syncingMessages = true
+        displayedPageKey = nextPage
         displayedMessagesJson = serialized
         displayedMessages = nextMessages
-        if (preservePosition) {
-            Qt.callLater(function() {
+        Qt.callLater(function() {
+            messageList.forceLayout()
+            if (root.threaded && changedPage) {
+                if (viewModel.historyScrollTarget === "start")
+                    messageList.positionViewAtBeginning()
+                else
+                    messageList.positionViewAtEnd()
+            } else if (root.threaded && wasAtEnd) {
+                messageList.positionViewAtEnd()
+            } else if (preservePosition) {
+                let newIndex = displayedMessages.findIndex(item => messageKey(item) === oldKey)
+                if (oldKey !== "" && newIndex >= 0) {
+                    messageList.positionViewAtIndex(newIndex, ListView.Beginning)
+                    let anchor = messageList.itemAtIndex(newIndex)
+                    if (anchor)
+                        previousY = anchor.y - oldOffset
+                }
                 let minimumY = messageList.originY
-                let maximumY = Math.max(
-                    minimumY,
-                    minimumY + messageList.contentHeight - messageList.height
-                )
-                messageList.contentY = Math.max(
-                    minimumY,
-                    Math.min(previousY, maximumY)
-                )
-            })
-        }
+                let maximumY = Math.max(minimumY, minimumY + messageList.contentHeight - messageList.height)
+                messageList.contentY = Math.max(minimumY, Math.min(previousY, maximumY))
+            }
+            syncingMessages = false
+            if (root.threaded && viewModel.selectedConversation && messageList.atYEnd)
+                root.send("relay_mark_read")
+        })
+    }
+
+    function messageKey(item) {
+        return item ? String(item.entry_id || item.message_id || (item.sender + ":" + item.timestamp)) : ""
+    }
+
+    function visibleMessageIndex() {
+        // The viewport can start in the five-pixel gap between variable-height
+        // cards. Probe inside the next card if the top pixel has no item.
+        let index = messageList.indexAt(messageList.width / 2, messageList.contentY + 0.5)
+        return index >= 0 ? index : messageList.indexAt(messageList.width / 2, messageList.contentY + 6)
+    }
+
+    function syncConversations() {
+        if (!root.threaded || viewModel.selectedConversation)
+            return
+        let next = viewModel.conversations || []
+        let serialized = JSON.stringify(next)
+        if (serialized === displayedConversationsJson)
+            return
+        let previousY = conversationList.contentY
+        let index = conversationList.indexAt(1, previousY + 2)
+        let key = index >= 0 ? displayedConversations[index].conversation_id : ""
+        let item = index >= 0 ? conversationList.itemAtIndex(index) : null
+        let offset = item ? item.y - previousY : 0
+        displayedConversationsJson = serialized
+        displayedConversations = next
+        Qt.callLater(function() {
+            let newIndex = next.findIndex(row => row.conversation_id === key)
+            if (key && newIndex >= 0 && previousY > conversationList.originY) {
+                conversationList.positionViewAtIndex(newIndex, ListView.Beginning)
+                let anchor = conversationList.itemAtIndex(newIndex)
+                if (anchor)
+                    conversationList.contentY = anchor.y - offset
+            }
+        })
+    }
+
+    function displayTime(timestamp) {
+        let date = new Date(timestamp || "")
+        return isNaN(date.getTime()) ? "" : Qt.formatDateTime(date, "MMM d, h:mm ap")
+    }
+
+    function sendState(item) {
+        const states = {"queued": "Not submitted", "executing": "Sending…",
+            "failed": "Failed", "uncertain": "Result uncertain · not retried automatically",
+            "on_phone": "On iPhone"}
+        if (item.send_state === "sent")
+            return item.is_send_record ? "Sent record · phone history not linked" : "Accepted by phone"
+        return states[item.send_state] || ""
     }
 
     function syncMedia() {
@@ -80,10 +157,12 @@ Item {
     }
 
     onViewModelChanged: {
+        syncConversations()
         syncMessages()
         Qt.callLater(syncMedia)
     }
     Component.onCompleted: {
+        syncConversations()
         syncMessages()
         Qt.callLater(syncMedia)
     }
@@ -126,13 +205,47 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: viewModel.outboundAvailable === true
+                visible: root.threaded || viewModel.outboundAvailable === true
+
+                Button {
+                    objectName: "relayConversationBackButton"
+                    visible: root.threaded && !!viewModel.selectedConversation
+                    text: "‹ BACK"
+                    onClicked: root.send("relay_conversations")
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: root.threaded
+                    text: viewModel.selectedConversation ? viewModel.selectedConversation.label : "CONVERSATIONS"
+                    textFormat: Text.PlainText
+                    font.bold: true
+                    color: "#102a5e"
+                    elide: Text.ElideRight
+                }
+
+                Button {
+                    objectName: "relayComposeConversationButton"
+                    visible: root.threaded && !!viewModel.selectedConversation
+                             && viewModel.selectedConversation.is_group !== true
+                             && viewModel.outboundAvailable === true
+                    text: "MESSAGE"
+                    onClicked: root.send("relay_compose_conversation")
+                }
+
+                Button {
+                    visible: root.threaded && !viewModel.selectedConversation && viewModel.canReconcile
+                    text: viewModel.busy ? "SYNCING…" : "SYNC RECENT"
+                    enabled: !viewModel.busy
+                    onClicked: root.send("relay_reconcile_recent")
+                }
 
                 Item { Layout.fillWidth: true }
 
                 Button {
                     objectName: "relayNewMessageButton"
                     text: "NEW MESSAGE"
+                    visible: viewModel.outboundAvailable === true
                     enabled: viewModel.outboundConfirmation === null
                              || viewModel.outboundConfirmation === undefined
                     onClicked: root.send("relay_new_message")
@@ -140,22 +253,111 @@ Item {
             }
 
             ListView {
+                id: conversationList
+                objectName: "relayConversationList"
+                visible: root.threaded && !viewModel.selectedConversation
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: root.displayedConversations
+
+                delegate: Rectangle {
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 75
+                    radius: 9
+                    color: modelData.unread_count > 0 ? "#dff5f2" : "#f0f6fb"
+
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 9
+                        anchors.rightMargin: 54
+                        spacing: 3
+                        Label {
+                            width: parent.width
+                            text: modelData.label
+                            textFormat: Text.PlainText
+                            font.bold: true
+                            font.pixelSize: 15
+                            color: "#102a5e"
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            width: parent.width
+                            text: modelData.preview
+                            textFormat: Text.PlainText
+                            color: "#334d68"
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            text: root.displayTime(modelData.timestamp)
+                            color: "#64788a"
+                            font.pixelSize: 10
+                        }
+                    }
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: modelData.unread_count > 0
+                        width: 35; height: 28; radius: 14
+                        color: "#137f87"
+                        Label {
+                            anchors.centerIn: parent
+                            text: modelData.unread_count > 99 ? "99+" : modelData.unread_count
+                            color: "white"
+                            font.bold: true
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.send("relay_open_conversation", modelData.conversation_id)
+                    }
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: root.displayedConversations.length === 0
+                    text: "No conversations yet"
+                    color: "#64788a"
+                }
+            }
+
+            ListView {
                 id: messageList
+                objectName: "relayThreadMessages"
+                visible: !root.threaded || !!viewModel.selectedConversation
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 spacing: 5
                 model: root.displayedMessages
+                onMovementStarted: {
+                    if (root.threaded && viewModel.selectedConversation)
+                        root.send("relay_history_follow", "0")
+                }
+                onMovementEnded: {
+                    if (root.threaded && viewModel.selectedConversation)
+                        root.send("relay_history_follow", atYEnd ? "1" : "0")
+                }
 
-                delegate: Rectangle {
-                    id: messageCard
+                delegate: Item {
+                    id: messageRow
                     required property var modelData
+                    width: ListView.view.width
+                    height: messageCard.height
+
+                    Rectangle {
+                    id: messageCard
+                    property var modelData: messageRow.modelData
                     property var attachmentItems: modelData.attachments || []
                     property bool hasMessageText: String(modelData.text || "").length > 0
-                    width: ListView.view.width
+                    width: root.threaded ? parent.width * 0.89 : parent.width
+                    x: modelData.direction === "outgoing" ? parent.width - width : 0
                     height: Math.max(58, messageContent.implicitHeight + 14)
                     radius: 8
-                    color: "#eef8ff"
+                    color: modelData.direction === "outgoing" ? "#dff5f2" : "#eef8ff"
 
                     Column {
                         id: messageContent
@@ -169,6 +371,7 @@ Item {
                         Label {
                             width: parent.width
                             text: messageCard.modelData.sender || "Unknown sender"
+                            textFormat: Text.PlainText
                             color: "#102a5e"
                             font.bold: true
                             font.pixelSize: 12
@@ -179,9 +382,21 @@ Item {
                             width: parent.width
                             visible: messageCard.hasMessageText
                             text: messageCard.modelData.text || ""
+                            textFormat: Text.PlainText
                             color: "#334d68"
                             font.pixelSize: 12
-                            elide: Text.ElideRight
+                            wrapMode: Text.Wrap
+                        }
+
+                        Label {
+                            width: parent.width
+                            visible: root.threaded
+                            text: root.displayTime(messageCard.modelData.timestamp)
+                                + (root.sendState(messageCard.modelData) ? " · " + root.sendState(messageCard.modelData) : "")
+                            wrapMode: Text.Wrap
+                            color: messageCard.modelData.send_state === "uncertain"
+                                   || messageCard.modelData.send_state === "failed" ? "#b3261e" : "#64788a"
+                            font.pixelSize: 10
                         }
 
                         Repeater {
@@ -319,6 +534,8 @@ Item {
                             objectName: "relayReplyButton"
                             visible: viewModel.outboundAvailable === true
                                      && String(messageCard.modelData.message_id || "") !== ""
+                                     && messageCard.modelData.can_reply !== false
+                                     && messageCard.modelData.direction !== "outgoing"
                             text: "REPLY"
                             onClicked: root.send(
                                 "relay_reply",
@@ -372,7 +589,40 @@ Item {
                             }
                         }
                     }
+                    }
                 }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.threaded
+                Button {
+                    objectName: "relayOlderHistoryButton"
+                    text: "OLDER"
+                    enabled: !!(viewModel.selectedConversation ? viewModel.historyOlder : viewModel.conversationsOlder)
+                    onClicked: root.send(viewModel.selectedConversation ? "relay_history_older" : "relay_conversations_older")
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "relayLatestHistoryButton"
+                    text: "LATEST"
+                    onClicked: root.send(viewModel.selectedConversation ? "relay_history_latest" : "relay_conversations_latest")
+                }
+                Button {
+                    objectName: "relayNewerHistoryButton"
+                    text: "NEWER"
+                    enabled: !!(viewModel.selectedConversation ? viewModel.historyNewer : viewModel.conversationsNewer)
+                    onClicked: root.send(viewModel.selectedConversation ? "relay_history_newer" : "relay_conversations_newer")
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: root.threaded && !!viewModel.historyMessage
+                text: viewModel.historyMessage || ""
+                color: "#64788a"
+                wrapMode: Text.Wrap
+                font.pixelSize: 10
             }
 
             Label {
@@ -426,7 +676,7 @@ Item {
             activeDraftId = nextId
             recipientField.text = draft.recipient || ""
             messageField.text = ""
-            if (replying)
+            if (replying || draft.mode === "conversation")
                 messageField.forceActiveFocus()
             else
                 recipientField.forceActiveFocus()
@@ -443,7 +693,8 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: composePanel.replying ? "REPLY" : "NEW MESSAGE"
+                text: composePanel.replying ? "REPLY"
+                    : (composePanel.draft.mode === "conversation" ? "MESSAGE" : "NEW MESSAGE")
                 color: "#102a5e"
                 font.pixelSize: 22
                 font.bold: true
@@ -454,7 +705,7 @@ Item {
                 objectName: "relayRecipientField"
                 Layout.fillWidth: true
                 placeholderText: "+15555550100"
-                readOnly: composePanel.replying
+                readOnly: composePanel.replying || composePanel.draft.mode === "conversation"
                 selectByMouse: true
             }
 

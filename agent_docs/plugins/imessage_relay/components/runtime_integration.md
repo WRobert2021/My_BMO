@@ -49,10 +49,18 @@ Enabled registration:
 5. creates the independent outbound text coordinator only when
    `outbound_enabled` and its private state/control configuration are valid;
    and
-6. exposes aggregate status plus a bounded private incoming feed selected and
-   rendered newest-first by Apple source time; and
+6. exposes aggregate status and private indexed sender conversations, with
+   bounded chronological incoming/outgoing pages and local unread state; and
 7. lazily publishes completed attachment blobs into the configured user-facing
-   media directories when they enter that feed.
+   media directories when they enter a history page.
+
+Stage 14 projects receipts inside receiver-owned schema 3. The existing enabled
+outbound coordinator is attached as an optional history provider, supplying
+monotonic local changes without a new store, thread, or transport. A bounded
+refresh sync failure cannot stop retained incoming history. Disabled outbound
+does not implicitly open its private database; already projected send history
+remains readable. The legacy `recent_items()` API is retained for older hosted
+providers/tests, not used as the complete conversation source.
 
 Failure registers a degraded relay surface without preventing BMO startup.
 Cleanup closes the view and pending confirmation, joins any outbound submission
@@ -88,27 +96,35 @@ do not load phone-control configuration.
 
 ## UI
 
-The relay view centers on a full-size incoming-message list with optional
-outbound composition and review. It does not render aggregate counters,
-receiver prose, headings, or reconciliation controls. A compact header dot is
+The relay view opens a paged sender-conversation list with previews, activity
+times, and local unread counts. Opening a row shows chronological retained
+incoming/outgoing messages, media/tapbacks, send states, history paging, and a
+direct-recipient composer. **SYNC RECENT** explicitly requests the existing
+bounded reconciliation; local refresh does not issue network history reads.
+The view does not render aggregate counters or receiver prose. A compact header dot is
 green only when both the kiosk receiver and phone control connection are
-healthy; it is red otherwise. Reconciliation
-remains an owned background/control capability even though it is absent from
-this screen.
+healthy; it is red otherwise. Group contexts remain distinct and cannot send
+or reply. Contacts/Address Book are not required.
 
 Messages are read from the kiosk-owned receiver database in Apple source-time
 order. Receipt time is not used for display ordering because an offline backlog
 may arrive within one receipt-clock tick. The two-second refresh reads local
-state only. The message model changes only when feed content changes and
-preserves a non-top scroll position.
+state only. Indexed keyset queries reach every retained entry, beyond the old
+100-receipt/20-message feed. Model changes preserve the first visible stable
+message anchor; latest-page following resumes at the bottom. Paging explicitly
+positions the requested history page, without marking newer pages read.
 
 Each feed item retains its stable message ID, chat ID, and participant IDs for
 Stage 13 reply preparation and reserved Stage 16 reaction targeting. Viewing or
-selecting an item cannot send. Stage 14 plans a sender-conversation inbox and
-paged history in place of this recent-message feed; Stage 15's Address Book is
+selecting an item cannot send. Stage 14 revalidates exact retained native context
+even for replies older than the current page/recent window. Switching threads
+cancels drafts/preparation/recording/preview and unconsumed confirmation;
+confirmed sends stay service-owned with their original destination. The
+[conversation API](../api/conversations.md) specifies cursors, read checkpoints,
+coverage and optional history-provider behavior. Stage 15's Address Book is
 an independent app with optional name lookup, not a relay-owned contact store.
 When the optional outbound coordinator is available, **NEW MESSAGE** and reply
-actions open a composer, resolve context from the current feed, and show a
+actions open a composer, resolve context from retained history, and show a
 separate exact recipient/text review. Only the matching one-shot **SEND**
 confirmation starts background submission. Production Apple execution is
 fully evidenced for new single-recipient text. Helper `0.1.6`
@@ -180,6 +196,13 @@ existing feed remain usable and the header dot turns red. No snapshot or
 mounted-source status is exposed.
 
 ## Verification ownership
+
+`tests/test_imessage_conversations.py` owns schema migration/digest retention,
+indexed full-history and inbox paging, unread/restart, old-target tapbacks,
+exact outgoing GUID linking/legacy records, bounded optional outbox import,
+reply destination integrity, media availability, and navigation cleanup.
+`tests/imessage_conversations_qml_probe.py` exercises the 800×480 inbox/thread/
+group layout, controls and visual scroll-anchor preservation with invented data.
 
 `tests/test_imessage_runtime.py` and `tests/test_imessage_outbound_attachments.py` covers opt-in registration, resource-free
 metadata, failure isolation, listener lifecycle, durable feed updates,

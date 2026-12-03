@@ -23,6 +23,7 @@ from bmo.features.contracts import (
 )
 from bmo.view_factory import NOT_HOSTED, create_hosted_view
 from .media_library import PublishedAttachment, ReceivedMediaLibrary
+from .conversations import ConversationPage
 from .receiver import (
     ReceiverConfigError,
     ReceiverStateStore,
@@ -120,6 +121,13 @@ class IncomingFeedItem:
     message_id: str = ""
     chat_id: str = ""
     participant_ids: tuple[str, ...] = ()
+    entry_id: str = ""
+    conversation_id: str = ""
+    direction: str = "incoming"
+    send_state: str = ""
+    is_send_record: bool = False
+    can_reply: bool = True
+    timestamp_ns: int = 0
 
 
 def load_feature_config(settings: Mapping[str, Any]) -> RelayFeatureConfig:
@@ -180,6 +188,9 @@ class RelayRuntimeService:
         self._phone_control_error_code: str | None = None
         self._service_state = "unavailable"
         self._service_error_code: str | None = None
+        self._outbound_history: Any | None = None
+        self._history_error = False
+        self._history_sync_pending = False
         self._start_receiver()
         if self._service_state == "available":
             self._start_phone_control()
@@ -328,6 +339,111 @@ class RelayRuntimeService:
             incoming_state=incoming_state,
             incoming_error_code=incoming_error,
             phone_backlog_count=phone_backlog_count,
+        )
+
+    def set_outbound_history(self, source) -> None:
+        self._outbound_history = source
+        self._history_error = False
+        self._history_sync_pending = False
+
+    def _sync_outbound_history(self) -> None:
+        source, store = self._outbound_history, self._receiver_store
+        if source is None or store is None or self._closed:
+            return
+        try:
+            generation = source.history_generation
+            if not isinstance(generation, str) or not generation:
+                raise ValueError("outgoing history unavailable")
+            self._history_sync_pending = False
+            # Bounded work per local refresh; additional batches follow on the
+            # next refresh, without a new background worker or send operation.
+            for _ in range(5):
+                revision = store.outbox_history_checkpoint(generation)
+                changes = source.history_changes(revision, limit=100)
+                if not changes:
+                    break
+                store.sync_outbox_history(generation, changes)
+                if len(changes) < 100:
+                    break
+            else:
+                self._history_sync_pending = True
+            self._history_error = False
+        except Exception:
+            self._history_error = True
+
+    def conversation_history_status(self):
+        store = self._receiver_store
+        return {
+            "sync_pending": self._history_sync_pending,
+            "outbox_unavailable": self._history_error,
+            "local_outbox_available": self._outbound_history is not None,
+            "phone_outgoing_observed": bool(not self._closed and store and store.has_observed_outgoing()),
+        }
+
+    def conversations(self, *, before=None, after=None, limit=30):
+        self._sync_outbound_history()
+        if self._closed or self._receiver_store is None:
+            return ConversationPage(())
+        return self._receiver_store.conversations(before=before, after=after, limit=limit)
+
+    def conversation(self, conversation_id):
+        self._sync_outbound_history()
+        if self._closed or self._receiver_store is None:
+            return None
+        return self._receiver_store.conversation(conversation_id)
+
+    def thread_items(self, conversation_id, *, before=None, after=None, limit=30):
+        self._sync_outbound_history()
+        store = self._receiver_store
+        if self._closed or store is None:
+            return ConversationPage(())
+        page = store.conversation_page(conversation_id, before=before, after=after, limit=limit)
+        info = store.conversation(conversation_id)
+        return ConversationPage(tuple(self._history_item(item, info) for item in page.items),
+                                page.older_cursor, page.newer_cursor, page.read_sequence)
+
+    def message_item(self, message_id):
+        store = self._receiver_store
+        if self._closed or store is None:
+            return None
+        item = store.conversation_message(message_id)
+        return self._history_item(item) if item is not None else None
+
+    def mark_conversation_read(self, conversation_id, sequence):
+        if not self._closed and self._receiver_store is not None:
+            self._receiver_store.mark_conversation_read(conversation_id, sequence)
+
+    def _history_item(self, item, info=None):
+        value = item["payload"]
+        store = self._receiver_store
+        if info is None:
+            info = store.conversation(item["conversation_id"])
+        is_event = item["payload_kind"] == "event"
+        incoming = item["direction"] == "incoming"
+        if is_event:
+            attachments = (self._media_library.attachments_for_event(store, value)
+                           if self._media_library is not None else ())
+            reactions = tuple(ReactionBadge(**badge) for badge in
+                              store.conversation_reactions(value["message_id"]))
+            participants = tuple(value["participant_ids"])
+            message_id, chat_id = value["message_id"], value["chat_id"]
+            sender = value["sender"].get("identifier") if incoming else "You"
+        else:
+            attachments = tuple(PublishedAttachment(
+                media["transfer_name"], media["media_category"], None, False,
+            ) for media in value.get("media", []))
+            reactions = ()
+            participants = tuple(value["destination"]["recipient_ids"])
+            message_id, chat_id, sender = "", value["destination"].get("chat_id") or "", "You"
+        return IncomingFeedItem(
+            kind="message", sender=sender or "Unknown sender", timestamp=item["timestamp"],
+            text=value.get("text") or "", attachments=attachments, reactions=reactions,
+            message_id=message_id, chat_id=chat_id, participant_ids=participants,
+            entry_id=item["entry_id"], conversation_id=item["conversation_id"],
+            direction=item["direction"], send_state=item["command_state"] or ("on_phone" if not incoming else ""),
+            is_send_record=not is_event,
+            can_reply=is_event and incoming and info is not None and not info["is_group"],
+            timestamp_ns=item["timestamp_ns"],
         )
 
     def recent_items(self, limit: int = 20) -> tuple[IncomingFeedItem, ...]:
@@ -514,6 +630,8 @@ class IMessageRelayTool:
         self.menu_item = menu_item
         self._app_factory = app_factory
         self._outbound_controller = outbound_controller
+        if callable(getattr(type(service), "set_outbound_history", None)):
+            service.set_outbound_history(outbound_controller)
         self._menu_ui: Any | None = None
 
     def execute(self, request: ToolRequest) -> ToolResult:
@@ -555,6 +673,14 @@ class IMessageRelayTool:
                 reconcile_recent=self.service.reconcile_recent,
                 reconcile_month=self.service.reconcile_month,
                 on_close=handle_close,
+                **({
+                    "conversations_provider": self.service.conversations,
+                    "conversation_provider": self.service.conversation,
+                    "history_provider": self.service.thread_items,
+                    "message_provider": self.service.message_item,
+                    "mark_read": self.service.mark_conversation_read,
+                    "history_status_provider": self.service.conversation_history_status,
+                } if callable(getattr(type(self.service), "conversations", None)) else {}),
                 **outbound_callbacks,
             )
         except Exception:

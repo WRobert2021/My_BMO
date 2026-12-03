@@ -117,6 +117,18 @@ An ACK contains exactly:
 `failed` and `uncertain` also require a bounded non-content `error_code`. Other
 states forbid it. HTTP success alone is never a command success.
 
+Stage 14 adds negotiated response metadata: command/status requests from the
+new kiosk include `X-Relay-History: 1`. Only when requested, a new phone may
+include `source_message_id` in a `sent` ACK if the exact verified native GUID
+is known. The field is a nonempty string of at most 512 characters with no NUL;
+null and other states reject it. Unknown/legacy IDs omit the field entirely.
+Old kiosks get the unchanged response shape; old phones ignore the header.
+Canonical command JSON, digests, request bodies/HMAC vectors, and protocol
+version remain unchanged. Both stores preserve a known GUID on later legacy
+ACKs and reject a different GUID. It is private message identity, not a log or
+status-counter field. [Conversation history](conversations.md) uses it for exact
+outbox/observation linking, never content/time heuristics.
+
 ## Idempotency and states
 
 Both sides compare the stable command ID and SHA-256 digest of canonical
@@ -127,7 +139,8 @@ digest is a conflict and must not execute.
 Apple-service invocation; the kiosk uses it for an in-flight submission.
 Production `sent` requires a bounded read-only query confirming the exact
 native-returned outgoing GUID with `is_from_me = 1`; it is not a recipient
-delivery/read receipt. The wire ACK contains state rather than the GUID.
+delivery/read receipt. Legacy ACKs contain state alone; the negotiated Stage 14
+extension can also return the exact GUID.
 `failed` is terminal; `uncertain` means execution may have happened but its
 outcome is not proven.
 

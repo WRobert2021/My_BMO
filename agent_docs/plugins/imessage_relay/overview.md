@@ -5,7 +5,7 @@ plugin_type: feature/service
 entrypoint: bmo.features.imessage_relay (opt-in)
 status: experimental
 progress: progress.md
-tests: [tests/test_imessage_parser.py, tests/test_imessage_state.py, tests/test_imessage_receiver.py, tests/test_imessage_relay_e2e.py, tests/test_imessage_reconciliation.py, tests/test_imessage_attachments.py, tests/test_imessage_media_library.py, tests/test_imessage_live_validation.py, tests/test_imessage_live_delivery.py, tests/test_imessage_runtime.py, tests/test_imessage_phone_control.py, tests/test_imessage_notifications.py, tests/test_imessage_outbound.py, tests/test_imessage_outbound_attachments.py, tests/test_imessage_outbound_configuration.py]
+tests: [tests/test_imessage_parser.py, tests/test_imessage_state.py, tests/test_imessage_receiver.py, tests/test_imessage_relay_e2e.py, tests/test_imessage_reconciliation.py, tests/test_imessage_attachments.py, tests/test_imessage_media_library.py, tests/test_imessage_live_validation.py, tests/test_imessage_live_delivery.py, tests/test_imessage_runtime.py, tests/test_imessage_phone_control.py, tests/test_imessage_notifications.py, tests/test_imessage_outbound.py, tests/test_imessage_outbound_attachments.py, tests/test_imessage_outbound_configuration.py, tests/test_imessage_conversations.py]
 ---
 
 # Plugin: iMessage Relay
@@ -54,9 +54,18 @@ now shares the buffered reader, with sample/elapsed bounds and a visible
 Transcribing state. On 2026-12-03 the operator reported that fix working; the
 post-wake request-capture blocker is closed by operator acceptance.
 Outbound reactions are deferred to Stage 16 and no longer block Stage 13.
-The current roadmap plans sender conversations in Stage 14, a standalone
-Address Book app in Stage 15, and the remaining relay polish in Stage 17.
-These are future implementation stages; incoming tapback display is retained.
+Stage 14 was authorized on 2026-12-03 and now implements sender conversations,
+indexed retained incoming/outgoing history, local unread state, stable paging,
+and explicit conversation composition. The existing receiver owns the new
+projection; an optional enabled outbox supplies bounded monotonic changes.
+Phone Python observes ordinary outgoing events and returns verified native
+GUIDs only through a negotiated ACK extension. No native helper change is
+needed. Device update/navigation acceptance is pending. History covers retained
+BMO receipts/send records; it does not claim an entire iPhone archive. Older
+unlinked sent records are labelled explicitly. See
+[conversations](components/conversations.md) and [API](api/conversations.md).
+The roadmap retains a standalone Address Book app in Stage 15 and the remaining
+relay polish in Stage 17. Incoming tapback display is retained.
 
 ## Ownership
 
@@ -64,6 +73,7 @@ These are future implementation stages; incoming tapback display is retained.
 | --- | --- |
 | normalized contracts and read-only parser reference | `bmo/features/imessage_relay/relay/` |
 | kiosk authentication, receipts, attachments, and listener | `bmo/features/imessage_relay/receiver/` |
+| indexed conversations, source/command linking, paging, local unread and reaction projection | `bmo/features/imessage_relay/conversations.py`, receiver-owned storage |
 | configured microphone selection and exclusive runtime/feature access | neutral `bmo/audio_input.py`; [capture API](../../shared/microphone_capture.md) |
 | completed-media publication | `bmo/features/imessage_relay/media_library.py` |
 | read-only notification count API | `bmo/features/imessage_relay/notifications.py` |
@@ -255,11 +265,11 @@ outage/restart/cancel/duplicate/cache checks. Stage 13 is complete from that
 operator acceptance and local fault coverage. New live GUIDs, exact installed
 versions, and raw cache counts were not independently audited.
 Ordinary request capture after wake was also reported fixed on 2026-12-03.
-Native/UI reaction add/remove remains Stage 16. Stage 14 will add sender-based
-conversation history. Stage 15's Address Book is a separate, independently
+Native/UI reaction add/remove remains Stage 16. Stage 14 conversation history
+is implemented locally and awaits device acceptance. Stage 15's Address Book is a separate, independently
 enabled BMO app with its own store/UI and optional neutral name lookup; it is
 not implemented. Stage 17 retains media/speech/local-management polish.
-Stage 14 is planned and requires explicit implementation authorization.
+No later stage is authorized by the current Stage 14 request.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

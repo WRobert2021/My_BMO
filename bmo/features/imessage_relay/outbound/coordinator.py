@@ -216,6 +216,13 @@ class OutboundTextCoordinator:
                 self._prepared = None
             self._status = OutboundCoordinatorStatus("idle", None, None)
 
+    @property
+    def history_generation(self) -> str:
+        return self._client.history_generation
+
+    def history_changes(self, after_revision: int = 0, *, limit: int = 100):
+        return self._client.history_changes(after_revision, limit=limit)
+
     def status(self) -> OutboundCoordinatorStatus:
         with self._lock:
             return self._status

@@ -12,6 +12,15 @@ configuration, publisher, and focused tests have been removed. The established
 kiosk receiver, durable receipts, attachment uploads, feed, and UI remain the
 foundation of the corrected implementation.
 
+Stage 14 extends the same bounded read-only discovery/reconciliation to ordinary
+outgoing iMessages, including those authored on the iPhone. Existing event
+direction/chat/message/participant/media fields already support this; incoming
+canonical digests and receiver wire shapes do not change. The phone still
+persists only identifiers for delivery. Retained kiosk history is not a full
+phone archive: older skipped outgoing rows require an explicit bounded recent/
+month reconciliation after the phone Python update. Neither viewing history
+nor that read-only retrieval sends a message or changes Apple read state.
+
 ## Runtime ownership
 
 Two separately deployable Python runtimes are required:

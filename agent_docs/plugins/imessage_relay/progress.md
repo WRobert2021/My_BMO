@@ -1,13 +1,14 @@
 # iMessage Relay Progress
 
-current_stage: 13
+current_stage: 14
 last_completed_stage: 13
-next_stage: 14
-current_chapter: Stage 13 accepted; Stage 14 planned, not started
-state: stage_13_complete
-next_action: Await an explicit request to implement Stage 14 sender-based conversations and retained incoming/outgoing thread history; read its roadmap gate before implementation. Stage 15 standalone Address Book, Stage 16 reactions, and Stage 17 polish remain planned.
+next_stage: 15
+current_chapter: Stage 14 local implementation verified; phone update and device acceptance
+state: awaiting_stage_14_device_acceptance
+next_action: Update/restart BMO and install the five tested phone Python modules using sibling phone_relay/CONVERSATIONS.md, then verify sender separation, retained paging/media/tapbacks, local unread/restart, touch scrolling, outgoing exact-ID merge, older replies and navigation cleanup. Keep schemas 3/2/3 readers; helper 0.1.12 is unchanged. Do not start Stage 15 yet.
 last_verified: 2026-12-03
 last_physical_acceptance: 2026-12-03
+stage_14_physical_acceptance: pending
 physical_acceptance_provenance: operator reports all scoped send types, photo/video/recorded-voice reply placement, complete recipient playback/sync/duration, and all five supplied manual outage/restart/cancel/duplicate/cache checks passing; local fault tests back replay/lost-response/interrupted-execution behavior; no independent new live GUID/version/raw-count audit
 last_operator_report: 2026-12-03, offline upload timed out with nothing sent and no deferred send after relay restart; restart/cancellation/duplicate/temporary-file checks passed; all three attachment reply types target the intended original; received videos play fully with sound in sync and voice recordings play for their full duration.
 device_api_evidence: iOS 15.1; operator's read-only ChatKit method/signature probe on 2026-12-02
@@ -23,7 +24,7 @@ device_api_evidence: iOS 15.1; operator's read-only ChatKit method/signature pro
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
 | 13 | complete | operator accepts text/replies/photo/video/recorded-voice sends, all media-reply placement/playback, and five manual fault/cleanup checks; local fault tests pass; reactions deferred |
-| 14 | planned | one sender-based conversation with retained incoming/outgoing history; future implementation |
+| 14 | local implementation verified | indexed retained sender threads, outgoing observation/exact linking, paging/unread and UI; phone update and device acceptance pending |
 | 15 | planned | independent Address Book BMO menu app/plugin; optional neutral name lookup for relay |
 | 16 | planned | native/UI outbound reaction add/remove for exact source-message parts |
 | 17 | planned | media controls, message speech, and kiosk-only deletion/retrieval polish; contact lookup optional |
@@ -53,34 +54,43 @@ deferred to Stage 16 and are excluded from this completed scope.
 
 ## Verification and limits
 
-- Last full BMO run: `.venv/bin/python -m pytest -q --tb=short` passed
-  **965 tests, 2 unchanged optional skips, 10055 subtests** in 29.87s.
-  Log: `/tmp/be_more_pytest_video_upload.log`.
-- The complete focused outbound pair passed **68 tests, 36 subtests** in 8.60s.
-  The subsequent fault-only selection passed **30 tests, 4 subtests** in 6.38s;
-  its log is `/tmp/bmo-stage13-acceptance-checks.log`. Five selected standalone
-  phone replay/interruption/staging tests also passed. The last full standalone
-  phone run remains **145 tests**.
+- Final Stage 14 BMO run: `.venv/bin/python -m pytest -q --tb=short` passed
+  **998 tests, 2 unchanged optional skips, 10070 subtests** in 31.70s.
+  Log: `/tmp/bmo-stage14-full-final.log`.
+- `.venv/bin/python -m pytest -q tests/test_imessage_conversations.py --tb=short`
+  passed **31 tests, 15 subtests** in 1.70s. Log:
+  `/tmp/bmo-stage14-conversations-final.log`. This includes schema/digest
+  migration, >100-message paging, exact/legacy send linking, media, old replies,
+  local unread, optional-provider failure isolation, and navigation cleanup.
+- Sibling `.venv/bin/python -m unittest discover -s tests -q` passed
+  **149 tests** in 3.031s; `/tmp/bmo-stage14-phone-full-final.log`.
+- Invented offscreen QML inbox/direct/group rendering at 800×480, paging/control
+  routing and visual scroll-anchor preservation passed. Screenshots were
+  inspected at `/tmp/bmo-stage14-conversation-*.png`.
 - Local BMO Python is 3.13.12; Pi target remains 3.13.5. Standalone phone local
   Python is 3.9.6; deployed phone target remains 3.9.9. The last native build
-  is helper `0.1.12`, arm64/arm64e; this acceptance update rebuilt nothing.
-- An invented 8 MiB transfer against the actual phone HTTP application on
-  local TLS recovered two lost durable chunk ACKs with exactly one execution
-  of a non-Apple test executor. Lost responses and interrupted execution were
-  fault-injected locally; no additional deliberate live mid-send crash or
-  lost-response experiment is claimed beyond the operator's manual checklist.
-- This final acceptance update changes documentation only. Runtime tests were
-  not rerun; relative documentation links and `git diff --check` were checked.
-  No agent-side live phone access, deployment, send, private configuration,
-  message content, or Apple storage access occurred.
+  is helper `0.1.12`, arm64/arm64e; Stage 14 changes no native code or dependencies.
+- Phone snapshot checksums, operator shell/Python-3.9 syntax, relative
+  documentation links and `git diff --check` passed. Source and guide are at
+  `/tmp/be_more_conversations_20261203/update`; no install block was executed.
+- No agent-side live phone access, deployment, send, private configuration,
+  message content, or Apple storage access occurred. Device update/touch/outgoing
+  history/reply acceptance remains pending. Retained history is not a complete
+  phone archive; legacy sends without a linkable GUID stay labelled records.
 
-## Next stage and retained ownership
+## Stage 14 handoff and retained ownership
 
-Stage 14 is planned, not implemented or started. Its gate in the
+Stage 14 implementation was explicitly authorized on 2026-12-03. Its gate in the
 [roadmap](roadmap.md) defines one sender-based conversation with complete
 retained incoming/outgoing history, pagination, stable sender identity, and
 preserved native chat/message/part context for replies. Completion of Stage 13
-does not authorize that implementation automatically.
+did not itself authorize implementation; the subsequent user request did.
+The source audit, bounded read-only design, changed-file summary and verification
+handoff are in [conversation implementation](components/conversations.md).
+The callable contract is in [conversation API](api/conversations.md). No agent
+deployment/send is implied by implementation. Update/restart the kiosk and phone,
+then use the device checklist in sibling `phone_relay/CONVERSATIONS.md` before
+marking Stage 14 complete. Stage 15 is not started.
 
 Stage 15 remains a separate Address Book BMO menu app/plugin, with its own
 configuration/store/UI/lifecycle and optional neutral contact-name lookup.
@@ -91,11 +101,14 @@ Keyboard/dictation stays shared backlog, separate from voice attachments.
 
 ## Deployment and cleanup record
 
-The current upload recovery is kiosk-only; helper `0.1.12` and the phone
-Python/wire/schema were not changed for it. Runtime temporary-file/cache
-cleanup passed the supplied manual checks. Older installation/rollback
-artifacts were not removed by this documentation update; retain a working
-package/source and preserve schema-2 protocol/state readers when rolling back.
+Stage 14 needs five phone Python updates, not a new native package or respring.
+The phone ledger becomes schema 3; the kiosk receiver/outbox become schemas 3/2.
+Keep these readers on rollback and preserve canonical commands/receipts and
+duplicate-prevention state. Never reset/replay an uncertain send. The prepared
+update guide includes guarded source backup, installation and staging cleanup.
+Existing runtime temporary-file/cache checks passed Stage 13; Stage 14 adds no
+new media-directory owner. Older artifacts were not removed; retain working
+package/source backups through device acceptance.
 Previously recorded package/rollback locations and guarded procedures are in
 the archived progress checkpoint in [history](history/stage_13.md).
 

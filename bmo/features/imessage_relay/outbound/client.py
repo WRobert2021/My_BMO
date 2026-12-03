@@ -226,6 +226,15 @@ class OutboundCommandClient:
         except OutboundStateError as exc:
             raise OutboundClientError("outbound_state_unavailable", uncertain=True) from exc
 
+    @property
+    def history_generation(self) -> str:
+        self._require_open()
+        return self._store.history_generation
+
+    def history_changes(self, after_revision: int = 0, *, limit: int = 100):
+        self._require_open()
+        return self._store.history_changes(after_revision, limit=limit)
+
     def status(self, command_id: str) -> OutboundCommandRecord:
         self._require_open()
         record = self._store.get(command_id)
@@ -272,7 +281,7 @@ class OutboundCommandClient:
             body=body,
         )
         headers.update(
-            {"Content-Type": "application/json", "Accept": "application/json"}
+            {"Content-Type": "application/json", "Accept": "application/json", "X-Relay-History": "1"}
         )
         return headers
 

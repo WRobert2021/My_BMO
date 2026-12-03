@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -54,6 +55,24 @@ class IMessageNotificationCountTests(unittest.TestCase):
             self.assertEqual(received_message_count(self.database_path), 0)
             store.ingest(_envelope("MESSAGE-ONE", "request-1"))
             self.assertEqual(received_message_count(self.database_path), 1)
+
+    def test_phone_authored_outgoing_messages_never_increment_incoming_badge(self) -> None:
+        with ReceiverStateStore(self.database_path) as store:
+            store.ingest(_envelope("INCOMING", "request-incoming"))
+            event = json.loads(_envelope("OUTGOING", "request-outgoing").event_json)
+            event.update(direction="outgoing", sender={"kind": "self", "identifier": "invented-account"})
+            store.ingest(decode_event_envelope(json.dumps({"protocol_version": 1,
+                "request_id": "request-outgoing", "event": event}).encode()))
+        self.assertEqual(received_message_count(self.database_path), 1)
+
+    def test_legacy_schema_two_counter_stays_read_only(self) -> None:
+        with ReceiverStateStore(self.database_path) as store:
+            store.ingest(_envelope("INCOMING", "request-incoming"))
+        with sqlite3.connect(self.database_path) as db:
+            db.execute("PRAGMA user_version=2")
+        before = self.database_path.read_bytes()
+        self.assertEqual(received_message_count(self.database_path), 1)
+        self.assertEqual(self.database_path.read_bytes(), before)
 
     def test_missing_invalid_public_and_symlink_state_fail_without_creation(self) -> None:
         missing = self.root / "missing.db"

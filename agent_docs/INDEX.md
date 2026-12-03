@@ -45,6 +45,7 @@ or status changes. Evidence and history are opt-in.
 | --- | --- |
 | ownership and intended plugin integration | [architecture.md](plugins/imessage_relay/architecture.md) |
 | stage definitions or authorization gate | [roadmap.md](plugins/imessage_relay/roadmap.md), then progress |
+| Stage 14 sender conversations, retained thread paging, outgoing history, or unread state | [conversations.md](plugins/imessage_relay/components/conversations.md), [conversation API](plugins/imessage_relay/api/conversations.md), then runtime integration and progress |
 | planned sender conversations, standalone Address Book app, deferred reactions, or later polish | [roadmap.md](plugins/imessage_relay/roadmap.md), then progress; the Address Book is not an implemented/registered plugin yet |
 | Apple database parser | [components/parser.md](plugins/imessage_relay/components/parser.md) |
 | relay queue, retries, ACK state | [components/relay_state.md](plugins/imessage_relay/components/relay_state.md) |

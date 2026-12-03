@@ -37,6 +37,18 @@ Groups and carrier delivery receipts are outside the current scope. Later
 conversation, standalone Address Book, reaction, and polish stages are defined
 in the [roadmap](../roadmap.md).
 
+Stage 14 adds presentation linkage, not a new Apple execution path. The kiosk
+outbox advances to schema 2 with an exact native message ID, generation and
+monotonic history journal; the phone ledger advances to schema 3 with that ID.
+Canonical commands/digests, upload state and no-retry behavior are preserved.
+The already verified SpringBoard GUID is retained after success and returned
+only to requests with `X-Relay-History: 1`. Old kiosks/phones remain compatible.
+Receiver-owned conversations import bounded outbox changes and merge only an
+exact outgoing GUID for the same destination. Unknown legacy IDs remain
+explicit send records. New readers must be retained on rollback; never reset
+or restore a ledger to retry. See [conversation API](../api/conversations.md)
+and the sibling `phone_relay/CONVERSATIONS.md` Python-only update procedure.
+
 ## Ownership
 
 Kiosk:

@@ -30,11 +30,12 @@ def received_message_count(database_path: Path | str) -> int:
         user_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         if (
             application_id != RECEIVER_APPLICATION_ID
-            or user_version != RECEIVER_SCHEMA_VERSION
+            or user_version not in {2, RECEIVER_SCHEMA_VERSION}
         ):
             raise NotificationCountError("receiver database schema is unsupported")
         row = connection.execute(
-            "SELECT COUNT(*) FROM received_events WHERE event_kind = 'message'"
+            """SELECT COUNT(*) FROM received_events WHERE event_kind = 'message'
+               AND json_extract(event_json, '$.direction') = 'incoming'"""
         ).fetchone()
         if row is None:
             raise NotificationCountError("receiver message count is unavailable")

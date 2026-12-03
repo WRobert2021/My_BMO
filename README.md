@@ -54,11 +54,21 @@ shares that buffered PCM path, with sample-based silence timing and an elapsed
 limit. BMO shows `Transcribing...` once recording ends. The operator reported
 this request-capture correction working on the Pi on 2026-12-03. See the
 [microphone update and check](agent_docs/shared/microphone_capture.md).
-The updated roadmap puts sender-based conversation threads in Stage 14, a
-standalone Address Book BMO app in Stage 15, outbound reaction add/remove in
+Stage 14 now implements a sender-conversation inbox, chronological retained
+incoming/outgoing threads, history paging, local unread counts, and exact reply
+targeting beyond the recent-message window. New sends link to observed phone
+history by verified native ID; older unlinked sends stay labelled as send
+records. Update/restart BMO and install the five phone Python updates described
+in the sibling project's `CONVERSATIONS.md`; helper `0.1.12` is unchanged.
+Then **SYNC RECENT** can retrieve older iPhone sends in its configured bounded
+window. History contains what BMO has retained, not a complete iPhone archive.
+Local implementation is ready for device verification; Stage 14 acceptance is
+still pending. See [conversation design/API](agent_docs/plugins/imessage_relay/api/conversations.md).
+
+The roadmap retains a standalone Address Book BMO app in Stage 15, outbound reaction add/remove in
 Stage 16, and the remaining media/speech/local-management polish in Stage 17.
 Reactions were excluded from the accepted Stage 13 scope. Future stages require
-separate implementation authorization. The Address Book is planned, not
+separate implementation authorization after Stage 14. The Address Book is planned, not
 implemented, and the relay will use only optional contact-name lookup. See the
 [stage definitions](agent_docs/plugins/imessage_relay/roadmap.md).
 

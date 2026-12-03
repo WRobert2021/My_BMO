@@ -190,6 +190,7 @@ class OutboundCommandAck:
     status: str
     command_state: str
     error_code: str | None = None
+    source_message_id: str | None = None
 
     def __post_init__(self) -> None:
         _token(self.command_id, "command ID")
@@ -197,6 +198,11 @@ class OutboundCommandAck:
             raise OutboundProtocolError("outbound ACK status is invalid")
         if self.command_state not in _COMMAND_STATES:
             raise OutboundProtocolError("outbound ACK command state is invalid")
+        if self.source_message_id is not None and (
+            self.command_state != "sent" or not isinstance(self.source_message_id, str)
+            or not 1 <= len(self.source_message_id) <= 512 or "\x00" in self.source_message_id
+        ):
+            raise OutboundProtocolError("outbound source message identity is invalid")
         if self.command_state in {"failed", "uncertain"}:
             if (
                 not isinstance(self.error_code, str)
@@ -467,6 +473,8 @@ def encode_command_response(*, request_id: str, ack: OutboundCommandAck) -> byte
     }
     if ack.error_code is not None:
         value["error_code"] = ack.error_code
+    if ack.source_message_id is not None:
+        value["source_message_id"] = ack.source_message_id
     return _canonical_json(value)
 
 
@@ -487,6 +495,10 @@ def decode_command_response(
     }
     state = value.get("command_state")
     expected = common | ({"error_code"} if state in {"failed", "uncertain"} else set())
+    if "source_message_id" in value:
+        if not isinstance(value["source_message_id"], str):
+            raise OutboundProtocolError("outbound source message identity is invalid")
+        expected.add("source_message_id")
     if set(value) != expected:
         raise OutboundProtocolError("outbound response fields are invalid")
     if (
@@ -509,6 +521,7 @@ def decode_command_response(
         status=str(value["status"]),
         command_state=str(state),
         error_code=error_code,
+        source_message_id=value.get("source_message_id"),
     )
 
 

@@ -55,6 +55,12 @@ class QtIMessageRelayView(QtHostedView):
         cancel_outbound_preparation: Callable[[], None] | None = None,
         voice_recorder_factory: Callable[..., Any] | None = None,
         microphone: Any | None = None,
+        conversations_provider: Callable[..., Any] | None = None,
+        conversation_provider: Callable[..., Any] | None = None,
+        history_provider: Callable[..., Any] | None = None,
+        message_provider: Callable[..., Any] | None = None,
+        mark_read: Callable[..., Any] | None = None,
+        history_status_provider: Callable[..., Any] | None = None,
     ) -> None:
         self.status_provider = status_provider
         self.reconcile_recent = reconcile_recent
@@ -70,6 +76,19 @@ class QtIMessageRelayView(QtHostedView):
         self._voice_recorder_factory = voice_recorder_factory
         self._microphone = microphone
         self._voice_recorder = None
+        self.conversations_provider = conversations_provider
+        self.conversation_provider = conversation_provider
+        self.history_provider = history_provider
+        self.message_provider = message_provider
+        self.mark_read = mark_read
+        self.history_status_provider = history_status_provider
+        self._conversation_id: str | None = None
+        self._list_before = self._list_after = None
+        self._history_before = self._history_after = None
+        self._list_page = self._history_page = None
+        self._page_serial = 0
+        self._scroll_target = "end"
+        self._follow_locked = False
         self._draft_paths: tuple[Path, ...] = ()
         self._draft_preview = None
         self._media_preparing = False
@@ -101,7 +120,41 @@ class QtIMessageRelayView(QtHostedView):
         messages = []
         attachments_by_path: dict[str, dict[str, object]] = {}
         reply_targets: dict[str, dict[str, object]] = {}
-        for item in self.feed_provider():
+        conversation_mode = all(callable(provider) for provider in (
+            self.conversations_provider, self.conversation_provider, self.history_provider))
+        conversations = []
+        selected_conversation = None
+        history_message = ""
+        history_status = {}
+        items = ()
+        if conversation_mode:
+            self._list_page = None
+            self._history_page = None
+            try:
+                self._list_page = self.conversations_provider(before=self._list_before, after=self._list_after)
+                conversations = [dict(item) for item in self._list_page.items]
+                if self._conversation_id is not None:
+                    selected_conversation = self.conversation_provider(self._conversation_id)
+                    if selected_conversation is not None:
+                        self._history_page = self.history_provider(
+                            self._conversation_id, before=self._history_before, after=self._history_after)
+                        items = self._history_page.items
+                    else:
+                        self._leave_conversation_draft()
+                        self._conversation_id = None
+                if self.history_status_provider is not None:
+                    history_status = dict(self.history_status_provider())
+                if history_status.get("outbox_unavailable"):
+                    history_message = "Outgoing send history is temporarily unavailable."
+                elif history_status.get("sync_pending"):
+                    history_message = "Loading retained send history…"
+                elif not history_status.get("phone_outgoing_observed", True):
+                    history_message = "History shows messages retained on BMO. Update the phone relay and sync recent history to include iPhone sends."
+            except Exception:
+                history_message = "Conversation history is temporarily unavailable."
+        else:
+            items = self.feed_provider()
+        for item in items:
             if is_dataclass(item) and not isinstance(item, type):
                 message = asdict(item)
             elif isinstance(item, dict):
@@ -138,6 +191,8 @@ class QtIMessageRelayView(QtHostedView):
                 and isinstance(chat_id, str)
                 and chat_id
                 and isinstance(participants, (tuple, list))
+                and message.get("direction", "incoming") == "incoming"
+                and message.get("can_reply", True)
             ):
                 recipient_ids = tuple(
                     item for item in participants if isinstance(item, str) and item
@@ -210,6 +265,16 @@ class QtIMessageRelayView(QtHostedView):
                 status.incoming_error_code,
             ),
             "messages": messages,
+            "conversationMode": conversation_mode,
+            "conversations": conversations,
+            "selectedConversation": selected_conversation,
+            "historyMessage": history_message,
+            "historyPageKey": f"{self._conversation_id}:{self._page_serial}",
+            "historyScrollTarget": self._scroll_target,
+            "historyOlder": self._history_page.older_cursor if self._conversation_id and self._history_page else None,
+            "historyNewer": self._history_page.newer_cursor if self._conversation_id and self._history_page else None,
+            "conversationsOlder": self._list_page.older_cursor if self._list_page else None,
+            "conversationsNewer": self._list_page.newer_cursor if self._list_page else None,
             "selectedAttachment": selected_attachment,
             "outboundAvailable": self._outbound_available(),
             "attachmentsAvailable": self.prepare_outbound_media is not None,
@@ -231,6 +296,35 @@ class QtIMessageRelayView(QtHostedView):
 
     def handle_action(self, action: str, value: str) -> None:
         self.error = ""
+        if action == "relay_open_conversation":
+            self._open_conversation(value)
+            return
+        if action == "relay_conversations":
+            self._leave_conversation_draft()
+            self._conversation_id = None
+            self._history_page = None
+            self._page_serial += 1
+            self.refresh()
+            return
+        if action == "relay_compose_conversation":
+            self._compose_conversation()
+            return
+        if action in {"relay_history_older", "relay_history_newer", "relay_history_latest"}:
+            self._page_history(action)
+            return
+        if action in {"relay_conversations_older", "relay_conversations_newer", "relay_conversations_latest"}:
+            page = self._list_page
+            self._list_before = page.older_cursor if page and action == "relay_conversations_older" else None
+            self._list_after = page.newer_cursor if page and action == "relay_conversations_newer" else None
+            self.refresh()
+            return
+        if action == "relay_mark_read":
+            self._mark_current_read()
+            self.refresh()
+            return
+        if action == "relay_history_follow":
+            self._follow_history(value == "1")
+            return
         if action == "relay_refresh":
             self.refresh()
             return
@@ -312,6 +406,108 @@ class QtIMessageRelayView(QtHostedView):
             return
         super().handle_action(action, value)
 
+    def _leave_conversation_draft(self):
+        confirmation = _confirmation_payload(self._confirmation)
+        if confirmation is not None and self.cancel_outbound is not None:
+            try:
+                self.cancel_outbound(str(confirmation["confirmation_id"]))
+            except Exception:
+                self.error = "The previous draft could not be cancelled."
+        self._confirmation = None
+        self._composer = None
+        self._reply_preview = ""
+        self._selected_attachment_path = None
+        self._clear_attachments()
+
+    def _open_conversation(self, conversation_id):
+        if self.conversation_provider is None:
+            return
+        try:
+            info = self.conversation_provider(conversation_id)
+        except Exception:
+            info = None
+        if info is None:
+            self.error = "That conversation is unavailable."
+        else:
+            self._leave_conversation_draft()
+            self._conversation_id = conversation_id
+            self._history_page = None
+            self._history_before = self._history_after = None
+            self._follow_locked = False
+            self._page_serial += 1
+            self._scroll_target = "end"
+            self.payload()
+            self._mark_current_read()
+        self.refresh()
+
+    def _mark_current_read(self):
+        page = self._history_page
+        if (self._conversation_id and page is not None and page.newer_cursor is None
+                and self.mark_read is not None):
+            try:
+                self.mark_read(self._conversation_id, page.read_sequence)
+            except Exception:
+                self.error = "The conversation read position could not be saved."
+
+    def _page_history(self, action):
+        page = self._history_page
+        if not self._conversation_id or page is None:
+            return
+        self._history_before = page.older_cursor if action == "relay_history_older" else None
+        self._history_after = page.newer_cursor if action == "relay_history_newer" else None
+        self._follow_locked = False
+        self._page_serial += 1
+        self._scroll_target = "start" if action == "relay_history_newer" else "end"
+        self.refresh()
+        self._mark_current_read()
+
+    def _follow_history(self, following):
+        if self._conversation_id is None or self._history_page is None:
+            return
+        if following and self._follow_locked:
+            self._history_before = self._history_after = None
+            self._follow_locked = False
+            self.refresh()
+        elif (not following and not self._follow_locked and self._history_before is None
+              and self._history_after is None and self._history_page.items):
+            from bmo.features.imessage_relay.conversations import _cursor
+            last = self._history_page.items[-1]
+            value = asdict(last) if is_dataclass(last) else last
+            self._history_before = _cursor(value["timestamp_ns"], value["entry_id"] + "\x00")
+            self._follow_locked = True
+
+    def _compose_conversation(self):
+        try:
+            info = self.conversation_provider(self._conversation_id) if self.conversation_provider else None
+        except Exception:
+            info = None
+        if not self._outbound_available() or info is None or info["is_group"]:
+            self.error = "Sending in this conversation is unavailable."
+        elif self._confirmation is not None:
+            self.error = "Finish the current message confirmation first."
+        else:
+            self._clear_attachments()
+            self._reply_preview = ""
+            self._composer = {
+                "mode": "conversation", "recipient": info["recipient_id"],
+                "conversationId": info["conversation_id"], "draftId": uuid4().hex,
+            }
+        self.refresh()
+
+    def _reply_target(self, message_id):
+        if self.message_provider is None:
+            return self._reply_targets.get(message_id)
+        try:
+            item = self.message_provider(message_id)
+        except Exception:
+            return None
+        message = asdict(item) if is_dataclass(item) else item
+        if (not isinstance(message, dict) or message.get("conversation_id") != self._conversation_id
+                or not message.get("can_reply") or message.get("direction") != "incoming"):
+            return None
+        return {"recipient_ids": tuple(message["participant_ids"]), "chat_id": message["chat_id"],
+                "preview": str(message.get("text") or "")[:300]}
+
     def _open_new_message(self) -> None:
         if not self._outbound_available():
             self.error = "Outbound messaging is unavailable."
@@ -327,7 +523,7 @@ class QtIMessageRelayView(QtHostedView):
         # Re-read the local feed at the action boundary, including when the
         # two-second display refresh has not run since a receipt changed.
         self.payload()
-        target = self._reply_targets.get(message_id)
+        target = self._reply_target(message_id)
         if not self._outbound_available():
             self.error = "Outbound messaging is unavailable."
         elif self._confirmation is not None:
@@ -383,7 +579,7 @@ class QtIMessageRelayView(QtHostedView):
             if mode == "reply":
                 self.payload()
                 message_id = self._composer.get("messageId")
-                target = self._reply_targets.get(str(message_id))
+                target = self._reply_target(str(message_id))
                 if target is None:
                     self.error = "That reply target is unavailable."
                     self._composer = None
@@ -402,6 +598,14 @@ class QtIMessageRelayView(QtHostedView):
                 recipient_ids = target["recipient_ids"]
                 chat_id = target["chat_id"]
                 reply_to_message_id = str(message_id)
+            elif mode == "conversation":
+                info = self.conversation_provider(self._conversation_id) if self.conversation_provider else None
+                if (info is None or info["is_group"]
+                        or info["conversation_id"] != self._composer.get("conversationId")
+                        or info["recipient_id"] != self._composer.get("recipient")):
+                    raise ValueError("conversation destination changed")
+                recipient_ids = (info["recipient_id"],)
+                chat_id = reply_to_message_id = None
             else:
                 recipient_ids = tuple(
                     part.strip() for part in recipient.split(",") if part.strip()
@@ -510,13 +714,20 @@ class QtIMessageRelayView(QtHostedView):
 
     def _clear_attachments(self) -> None:
         if self._media_preparing and self.cancel_outbound_preparation is not None:
-            self.cancel_outbound_preparation()
+            try:
+                self.cancel_outbound_preparation()
+            except Exception:
+                self.error = "Attachment preparation could not be cancelled."
         self._media_preparing = False
         self._draft_paths = ()
         self._draft_preview = None
         if self._voice_recorder is not None:
-            self._voice_recorder.close()
+            recorder = self._voice_recorder
             self._voice_recorder = None
+            try:
+                recorder.close()
+            except Exception:
+                self.error = "Voice recording could not be closed."
 
     def _outbound_available(self) -> bool:
         return all(

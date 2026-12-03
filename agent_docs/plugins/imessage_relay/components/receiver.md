@@ -33,12 +33,22 @@ user's Pictures, Music, and Videos trees under a `bmo/messages` subdirectory.
 These paths are used only by the feature-owned media publisher after a blob is
 complete; the receiver transport continues to write only its private store.
 
-`ReceiverStateStore` uses an `IMKR` application ID, schema version 2, WAL,
+`ReceiverStateStore` uses an `IMKR` application ID, schema version 3, WAL,
 foreign keys, `synchronous=FULL`, a `0600` file, and locked transactions over
 its shared connection. It stores canonical event JSON/digest keyed by stable
 event ID and durable `(key_id, nonce)` replay records. Identical content returns
 duplicate; conflict or storage error never ACKs. Status returns counts and last
 receipt only.
+
+Stage 14 adds a transactional indexed conversation projection, exact-message
+reaction slots, durable kiosk read checkpoints, and an optional outbox change
+checkpoint. Valid schema-1/2 stores upgrade in place; canonical receipts,
+digests, pending uploads, ACK membership, and attachment files remain intact.
+Backfill reads bounded batches. Legacy corrupt/unprojectable payloads are
+retained unchanged but excluded from displayed content. New projection and
+receipt commits are atomic, so projection failure cannot ACK an absent history
+entry. See [conversation API](../api/conversations.md) and
+`tests/test_imessage_conversations.py` for paging/migration/read semantics.
 
 Stage 7 migrates a valid schema-version-1 store in place and adds pending event
 manifests plus attachment upload rows. Bytes live outside SQLite in a private

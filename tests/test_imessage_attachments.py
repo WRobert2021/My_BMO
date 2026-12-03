@@ -248,7 +248,7 @@ class AttachmentStoreTests(unittest.TestCase):
             self.assertEqual(store.summary().event_count, 1)
         raw = sqlite3.connect(self.state_path)
         try:
-            self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 3)
             tables = {
                 row[0]
                 for row in raw.execute(

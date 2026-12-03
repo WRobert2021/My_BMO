@@ -12,12 +12,13 @@ import sqlite3
 import stat
 import threading
 import time
+from uuid import uuid4
 
 from .protocol import OutboundCommand, OutboundCommandAck, encode_command
 
 
 OUTBOUND_APPLICATION_ID = 0x494D4B4F  # IMKO
-OUTBOUND_SCHEMA_VERSION = 1
+OUTBOUND_SCHEMA_VERSION = 2
 
 _TERMINAL_STATES = frozenset({"sent", "failed"})
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
@@ -40,6 +41,7 @@ class OutboundCommandRecord:
     error_code: str | None
     created_at_ms: int
     updated_at_ms: int
+    source_message_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +72,7 @@ class OutboundStateStore:
             connection.row_factory = sqlite3.Row
             self._connection = connection
             self._initialize_or_validate(created)
+            self._upgrade_history()
             connection.execute("PRAGMA synchronous = FULL")
             connection.execute("PRAGMA journal_mode = WAL")
         except OutboundStateError:
@@ -165,7 +168,7 @@ class OutboundStateStore:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 row = connection.execute(
-                    "SELECT state FROM outbound_commands WHERE command_id = ?",
+                    "SELECT state, source_message_id FROM outbound_commands WHERE command_id = ?",
                     (command_id,),
                 ).fetchone()
                 if row is None:
@@ -210,7 +213,7 @@ class OutboundStateStore:
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 row = connection.execute(
-                    "SELECT state FROM outbound_commands WHERE command_id = ?",
+                    "SELECT state, source_message_id FROM outbound_commands WHERE command_id = ?",
                     (ack.command_id,),
                 ).fetchone()
                 if row is None:
@@ -218,13 +221,16 @@ class OutboundStateStore:
                 prior_state = str(row["state"])
                 if prior_state in _TERMINAL_STATES and prior_state != ack.command_state:
                     raise OutboundStateError("terminal outbound command state cannot regress")
+                if row["source_message_id"] is not None and ack.source_message_id not in {None, row["source_message_id"]}:
+                    raise OutboundStateError("outbound source message identity changed")
                 connection.execute(
                     """
                     UPDATE outbound_commands
-                    SET state = ?, error_code = ?, updated_at_ms = ?
+                    SET state = ?, error_code = ?, updated_at_ms = ?,
+                        source_message_id = COALESCE(?, source_message_id)
                     WHERE command_id = ?
                     """,
-                    (ack.command_state, ack.error_code, timestamp, ack.command_id),
+                    (ack.command_state, ack.error_code, timestamp, ack.source_message_id, ack.command_id),
                 )
                 result = connection.execute(
                     "SELECT * FROM outbound_commands WHERE command_id = ?",
@@ -292,6 +298,22 @@ class OutboundStateStore:
                 raise OutboundStateError("outbound pending commands could not be read") from exc
         return tuple(_record(row) for row in rows)
 
+    @property
+    def history_generation(self) -> str:
+        with self._lock:
+            return str(self._require_connection().execute(
+                "SELECT value FROM outbound_meta WHERE key = 'generation'"
+            ).fetchone()[0])
+
+    def history_changes(self, after_revision: int = 0, *, limit: int = 100):
+        if type(after_revision) is not int or after_revision < 0 or type(limit) is not int or not 1 <= limit <= 200:
+            raise ValueError("outgoing history page is invalid")
+        with self._lock:
+            rows = self._require_connection().execute("""SELECT c.*, h.sequence AS history_revision
+                FROM outbound_changes h JOIN outbound_commands c ON c.command_id = h.command_id
+                WHERE h.sequence > ? ORDER BY h.sequence LIMIT ?""", (after_revision, limit)).fetchall()
+            return tuple((int(row["history_revision"]), _record(row)) for row in rows)
+
     def summary(self) -> OutboundStateSummary:
         connection = self._require_connection()
         with self._lock:
@@ -319,7 +341,7 @@ class OutboundStateStore:
             tables = {
                 str(row[0])
                 for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
                 )
             }
             if created or (application_id == 0 and user_version == 0 and not tables):
@@ -345,16 +367,19 @@ class OutboundStateStore:
                     CREATE INDEX outbound_commands_state
                         ON outbound_commands(state, created_at_ms, command_id);
                     PRAGMA application_id = {OUTBOUND_APPLICATION_ID};
-                    PRAGMA user_version = {OUTBOUND_SCHEMA_VERSION};
+                    PRAGMA user_version = 1;
                     COMMIT;
                     """
                 )
                 return
             if application_id != OUTBOUND_APPLICATION_ID:
                 raise OutboundStateError("file is not an outbound command database")
-            if user_version != OUTBOUND_SCHEMA_VERSION:
+            if user_version not in {1, OUTBOUND_SCHEMA_VERSION}:
                 raise OutboundStateError("outbound database schema is unsupported")
-            if tables != {"outbound_commands"}:
+            expected_tables = {"outbound_commands"}
+            if user_version == OUTBOUND_SCHEMA_VERSION:
+                expected_tables |= {"outbound_meta", "outbound_changes"}
+            if tables != expected_tables:
                 raise OutboundStateError("outbound database schema is incomplete")
             if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                 raise OutboundStateError("outbound database integrity check failed")
@@ -362,6 +387,29 @@ class OutboundStateStore:
             raise
         except sqlite3.Error as exc:
             raise OutboundStateError("outbound database schema could not be validated") from exc
+
+    def _upgrade_history(self):
+        connection = self._require_connection()
+        if connection.execute("PRAGMA user_version").fetchone()[0] == OUTBOUND_SCHEMA_VERSION:
+            return
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("ALTER TABLE outbound_commands ADD COLUMN source_message_id TEXT")
+            connection.execute("CREATE TABLE outbound_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID")
+            connection.execute("INSERT INTO outbound_meta VALUES ('generation', ?)", (uuid4().hex,))
+            connection.execute("""CREATE TABLE outbound_changes(
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT, command_id TEXT NOT NULL)""")
+            connection.execute("""INSERT INTO outbound_changes(command_id)
+                SELECT command_id FROM outbound_commands ORDER BY created_at_ms, command_id""")
+            for operation in ("INSERT", "UPDATE"):
+                connection.execute(f"""CREATE TRIGGER outbound_history_{operation.lower()}
+                    AFTER {operation} ON outbound_commands BEGIN
+                    INSERT INTO outbound_changes(command_id) VALUES (new.command_id); END""")
+            connection.execute(f"PRAGMA user_version = {OUTBOUND_SCHEMA_VERSION}")
+            connection.execute("COMMIT")
+        except sqlite3.Error as exc:
+            _rollback(connection)
+            raise OutboundStateError("outgoing history upgrade failed") from exc
 
     def _require_connection(self) -> sqlite3.Connection:
         connection = self._connection
@@ -384,6 +432,7 @@ def _record(row: sqlite3.Row) -> OutboundCommandRecord:
         error_code=str(row["error_code"]) if row["error_code"] is not None else None,
         created_at_ms=int(row["created_at_ms"]),
         updated_at_ms=int(row["updated_at_ms"]),
+        source_message_id=row["source_message_id"],
     )
 
 
