@@ -37,7 +37,7 @@ or status changes. Evidence and history are opt-in.
 | GalaxyRVR | feature | rover, RC, joystick, WebSocket, camera | [overview](plugins/galaxy_rvr/overview.md) | [progress](plugins/galaxy_rvr/progress.md) |
 | Pup Pairs | mode | matching game, Pup Pairs, cards | [overview](plugins/matching_game/overview.md) | [progress](plugins/matching_game/progress.md) |
 | Twenty Questions | mode | twenty questions, 20 questions, dataset | [overview](plugins/twenty_questions/overview.md) | [progress](plugins/twenty_questions/progress.md) |
-| iMessage Relay | feature/service (experimental) | iMessage, relay, parser, receiver, ACK, Stage, relay contacts, message speech, kiosk message purge, outbound attachments, recorded voice | [overview](plugins/imessage_relay/overview.md) | [progress](plugins/imessage_relay/progress.md) |
+| iMessage Relay | feature/service (experimental) | iMessage, relay, parser, receiver, ACK, Stage, sender threads, optional contact names, message speech, kiosk message purge, outbound attachments, recorded voice | [overview](plugins/imessage_relay/overview.md) | [progress](plugins/imessage_relay/progress.md) |
 
 ## Specialized relay routing
 
@@ -45,6 +45,7 @@ or status changes. Evidence and history are opt-in.
 | --- | --- |
 | ownership and intended plugin integration | [architecture.md](plugins/imessage_relay/architecture.md) |
 | stage definitions or authorization gate | [roadmap.md](plugins/imessage_relay/roadmap.md), then progress |
+| planned sender conversations, standalone Address Book app, deferred reactions, or later polish | [roadmap.md](plugins/imessage_relay/roadmap.md), then progress; the Address Book is not an implemented/registered plugin yet |
 | Apple database parser | [components/parser.md](plugins/imessage_relay/components/parser.md) |
 | relay queue, retries, ACK state | [components/relay_state.md](plugins/imessage_relay/components/relay_state.md) |
 | receiver implementation/config/lifecycle | [components/receiver.md](plugins/imessage_relay/components/receiver.md) |

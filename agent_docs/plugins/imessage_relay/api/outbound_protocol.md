@@ -10,6 +10,13 @@ Stage 13 defines four authenticated phone endpoint shapes:
 - `PUT /v1/outbound/media-chunks/{upload_id}/{offset}/{request_id}` transfers
   one authenticated chunk of at most 64 KiB.
 
+The 2026-12-03 roadmap revision limits Stage 13 production acceptance to text,
+replies, and media. Outbound reaction execution is deferred to Stage 16. The
+canonical reaction schema/state scaffolding below is retained unchanged; it
+does not imply a working native/UI reaction sender. Incoming tapbacks are
+unaffected. This planning change does not alter endpoints, wire bytes, or
+existing validation/tests.
+
 Requests use the receiver protocol's `IMESSAGE-RELAY-HMAC-V1` canonical
 signature headers and production TLS. POST bodies are strict UTF-8 JSON with
 `Content-Type: application/json`; duplicate fields and non-finite numbers are

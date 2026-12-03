@@ -47,10 +47,16 @@ voice blocking input now request 250 ms of buffering after the operator's Pi
 comparison eliminated the observed overflows. Model windows remain 80 ms;
 buffering/input diagnostics expose no audio. The ordinary request recorder now
 shares that buffered PCM path, with sample-based silence timing and an elapsed
-limit. BMO shows `Transcribing...` once recording ends. This request-capture
-correction still needs Pi verification. See the
+limit. BMO shows `Transcribing...` once recording ends. The operator reported
+this request-capture correction working on the Pi on 2026-12-03. See the
 [microphone update and check](agent_docs/shared/microphone_capture.md).
-Reaction add/remove remains unfinished.
+The updated roadmap puts sender-based conversation threads in Stage 14, a
+standalone Address Book BMO app in Stage 15, outbound reaction add/remove in
+Stage 16, and the remaining media/speech/local-management polish in Stage 17.
+Reactions no longer block Stage 13; its remaining media/device acceptance still
+applies. The Address Book is planned, not implemented, and the relay will use
+only optional contact-name lookup. See the
+[stage definitions](agent_docs/plugins/imessage_relay/roadmap.md).
 
 Safety boundaries:
 

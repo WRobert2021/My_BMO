@@ -3,7 +3,10 @@
 ## Scope and accepted boundary
 
 Stage 13 owns kiosk-originated iMessage text, reply text, photo/video, and
-standard tapback commands. It reuses the dedicated `pi-bmo` phone service and
+recorded-voice commands. Outbound tapback add/remove moves to Stage 16; its
+existing wire/state scaffolding remains reserved and the native helper still
+rejects it. Incoming tapback display stays accepted. The outbound path reuses
+the dedicated `pi-bmo` phone service and
 private TLS/HMAC relationship but remains a separate command plane: outbound
 failure cannot stop incoming delivery or rewrite incoming receipt history.
 
@@ -26,8 +29,9 @@ acceptance remain open. Groups and reactions still fail before
 native sending.
 
 The accepted path is iMessage-only. It never silently falls back to SMS/MMS.
-Groups, carrier delivery receipts, and Stage 14 polish are
-outside the current scope.
+Groups and carrier delivery receipts are outside the current scope. Later
+conversation, standalone Address Book, reaction, and polish stages are defined
+in the [roadmap](../roadmap.md).
 
 ## Ownership
 
@@ -334,5 +338,5 @@ update snapshot, guarded installation/preflight, schema-aware rollback, and
 cleanup. The later `0.1.12` registered-file update was followed by operator-
 reported photo success, followed by recorded-audio send success after the Pi
 capture fix. Recipient voice playback/duration, video, and media-reply placement
-remain unverified. Reaction add/remove is the remaining
-implementation afterward.
+remain unverified. Outbound reaction add/remove is deferred to Stage 16 and
+does not block Stage 13 text/media acceptance.

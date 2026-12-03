@@ -19,8 +19,22 @@ completion never authorizes the next stage.
 | 10 | add optional failure-isolated runtime service/UI status and reconciliation controls | sending/daemon proposals remain separate scope |
 | 11 | consolidate plugin implementation under `bmo.features.imessage_relay` | layout/import changes only; full tests required before completion |
 | 12 | activate event-driven incremental phone-to-kiosk incoming delivery and kiosk presentation | no Messages writes, database mounting/copying, or outbound actions; credentials remain private |
-| 13 | plan and implement authenticated outbound text, photo/video/recorded-voice, and reaction commands | begins only after Stage 12 incoming activation; separate sending authorization; never write Messages DB |
-| 14 | polish relay media, speech, contacts, and kiosk-local message retention controls | begins only after the main Stage 13 work is accepted; never deletes or modifies iPhone Messages data |
+| 13 | authenticated outbound text, replies, and photo/video/recorded-voice commands | finish the scoped send/failure matrix; outbound reactions deferred to Stage 16; never write Messages DB |
+| 14 | sender-based conversation inbox and complete retained thread history | follows Stage 13 acceptance and explicit implementation authorization; preserve native message/chat identities |
+| 15 | standalone Address Book BMO app/plugin with optional relay name lookup | independent menu/config/store/lifecycle; relay remains functional without it |
+| 16 | outbound standard reaction add/remove in the conversation UI and native sender | exact source message/part, one-shot confirmation, and separately authorized physical acceptance |
+| 17 | relay media/speech polish and kiosk-local message retention controls | follows earlier accepted stages; optional Address Book lookup; never deletes or modifies iPhone Messages data |
+
+## Roadmap revision, 2026-12-03
+
+At the operator's request, outbound reactions move from Stage 13 to Stage 16.
+Stage 14 now owns sender-based conversation threads. The previously proposed
+relay-owned address book moves to an independent BMO menu app/plugin in Stage
+15. The remaining former Stage 14 polish moves to Stage 17. Incoming tapback
+parsing/display already accepted in Stage 12 is retained. These are planning
+changes; no future-stage implementation, plugin registration, or phone update
+is performed by this revision. Older history uses the stage meanings at the
+time it was recorded; this roadmap owns the current definitions.
 
 ## Stage 5 acceptance shape
 
@@ -151,7 +165,7 @@ authorized, first document the verified phone-side sending interface and
 evaluate whether the separate iPhone Python 3.9.9 environment is sufficient or
 a narrow native bridge is required. Define authenticated and replay-protected
 command contracts, stable outgoing request IDs, duplicate prevention, text
-replies, photo/video staging, reactions bound to source-message identities,
+replies, photo/video/recorded-voice staging,
 delivery states, UI confirmation, failure isolation, cleanup, and phone
 resource use before implementation. A physical send requires a separate
 confirmation after invented-data simulation passes. Direct database writes,
@@ -165,7 +179,6 @@ Stage 13 is accepted only when all scoped production Apple-execution paths pass:
 - new single-recipient iMessage text;
 - reply text bound to explicit recipient, chat, and source-message identity;
 - photo, video, and microphone-recorded voice messages with verified bounded staging;
-- standard reaction add and remove bound to the exact message part; and
 - duplicate, lost-response, restart, offline, failure-isolation, cleanup, and
   terminal-uncertainty behavior around every applicable path.
 
@@ -184,11 +197,100 @@ expanded Stage 13 on 2026-12-01 to include microphone-recorded voice messages;
 existing audio-file selection was not requested. Stop before Stage 14 even
 when this matrix is complete.
 
-## Stage 14 polish gate
+Outbound reaction implementation/physical acceptance is now Stage 16 and is
+not a Stage 13 completion requirement. Keep existing reaction protocol/state
+scaffolding and its tests; the production helper remains explicitly unavailable
+for outbound reactions until that later work is implemented and accepted.
 
-Stage 14 is planned but not authorized to begin. It follows acceptance of the
-main Stage 13 outbound work and owns these polish and kiosk-local management
-features:
+## Stage 14 conversation-thread gate
+
+After Stage 13 acceptance and explicit implementation authorization, replace
+the per-message inbox with one direct conversation per stable normalized sender
+identity. The conversation list shows latest activity, a message/media preview,
+and kiosk unread state; opening it shows that sender's chronological history
+and a composer for the explicit destination.
+
+- Group every retained message from the same direct sender into that
+  conversation, with paging/indexed queries instead of only grouping the current
+  recent-feed window. Preserve history, stable IDs, receipts, ACKs, and digests.
+- Include received text/media and outgoing messages/send states. The current
+  `recent_items` presentation filters incoming events and has a bounded recent
+  window; it is not already a complete bidirectional history API. Audit retained
+  events/outbox records and any missing phone-authored outgoing coverage before
+  implementation. Needed phone observation/wire changes require a reviewed,
+  bounded read-only design; never portray an incomplete source as complete.
+- Preserve per-message native chat/message/part identity. UI conversation
+  grouping must not rewrite Apple's chats, infer the phone's foreground
+  conversation, or redirect a reply. Keep distinct group-chat membership
+  separate from direct-sender grouping; group sending is not added by this UI.
+- Use normalized identifiers as stable keys and names as labels. Matching
+  display names do not merge different senders. The conversation feature works
+  before the Address Book exists and when that later app is disabled/broken.
+- Maintain pagination, scroll position, attachment availability/playback, and
+  restart/dedup/reconciliation behavior. Switching conversations cancels stale
+  drafts/unconsumed confirmations and releases preview/recording resources;
+  confirmed service-owned submissions retain their exact original destination.
+
+Stage 14 acceptance covers multiple senders, repeated messages, identical
+display names, incoming/outgoing media, existing incoming tapback badges and
+send states, full retained-history
+paging, restart, duplicates/reconciliation, unread state, stable scrolling,
+reply targeting, and cancellation/cleanup. Verify touch/navigation on the Pi.
+Stop at the Stage 14 gate; grouped messaging UI does not authorize a physical
+send or the next stage.
+
+## Stage 15 standalone Address Book gate
+
+The Address Book is planned, not implemented. After the preceding gate and
+explicit implementation authorization, build it as a separate BMO menu app/
+feature plugin. It owns its registration, configuration, private persistence,
+UI, validation, lifecycle/cleanup, and tests independently of iMessage Relay.
+It must work with the relay disabled or absent.
+
+- Provide create/edit/delete and browse/search for local contacts, with stable
+  contact IDs, display names, and explicitly linked normalized phone/email
+  identifiers. Do not use names as identity or guess that matching names are
+  the same person. Linking multiple addresses requires deliberate identity/
+  conversation-migration design that preserves retained message identities.
+- Supply optional display-name resolution to the relay and future consumers
+  through a narrowly owned neutral read-only contract. Define/document that
+  callable API during implementation; no such provider is implemented now.
+  The relay does not construct the app or access its private database directly.
+- Provider discovery is lazy and failure-isolated. Conversation threads,
+  sending, incoming delivery, and startup work when the app/provider is absent,
+  disabled, removed, or broken, using sender identifiers for visual labels.
+- Contact rename/removal must not split/delete message history or change an
+  outgoing destination. Relay deletion/purge must not remove Address Book data.
+  Access to iPhone contacts or automatic contact sync is not required.
+
+At implementation time, add the app's own overview/progress, routing, ownership,
+configuration examples, and primary tests under its independent plugin owner.
+Acceptance covers standalone operation, contact CRUD/persistence/privacy,
+normalization/identity collisions, optional-provider present/absent/failure,
+restart, cleanup, and Pi touch use. Stop at the Stage 15 gate.
+
+## Stage 16 outbound reaction gate
+
+After explicit implementation authorization, add kiosk controls and verified
+native execution for standard reaction add and remove. Reuse the existing
+canonical reaction command/state scaffolding without weakening the accepted
+text/media behavior. Bind each operation to the exact source-message ID and
+part within its original conversation; ambiguous/missing targets fail closed.
+The standalone Address Book is optional for labels, never a sending dependency.
+
+Require exact reviewed confirmation, authenticated durable reservation,
+duplicate prevention, bounded status resolution, and terminal uncertainty with
+no automatic Apple retry. Verify native API readiness separately. Acceptance
+requires add/remove across applicable text/media parts, missing/ambiguous
+targets, duplicates/lost responses/restarts/offline/failure isolation, and full
+resource cleanup, followed by separately authorized physical add/remove tests.
+Incoming reaction parsing/display remains usable throughout. Stop at Stage 16.
+
+## Stage 17 polish gate
+
+Stage 17 follows the earlier accepted work and explicit implementation
+authorization. It owns the remaining former Stage 14 polish and kiosk-local
+management features:
 
 - contained photos and videos support bounded pinch-to-zoom and pan, with the
   transform reset whenever the viewer closes or changes media;
@@ -198,12 +300,11 @@ features:
   sample data is unavailable and never prevents normal playback;
 - each incoming text message in the relay has a user-invoked speak action, and
   the face notification badge can invoke speech for its unread text messages;
-- speech resolves a locally assigned contact name as
+- speech optionally resolves a name through the standalone Stage 15 Address
+  Book's neutral lookup contract as
   `[sender name] said [message text]`, otherwise it says
   `An unknown contact said [message text]`; it does not announce numbers or
   speak automatically on receipt;
-- a plugin-owned address book maps normalized sender identifiers to locally
-  assigned display names without requiring access to the iPhone address book;
 - individual kiosk messages can be deleted locally, and a separately confirmed
   purge can remove the kiosk's complete relay message and attachment store;
 - durable kiosk-only suppression records prevent deleted events from returning
@@ -220,11 +321,13 @@ suppression/control state needed to honor the user's no-resync choice. Force
 retrieval must be explicit and bounded; it cannot silently restore suppressed
 messages.
 
-Speech must use the scoped feature-announcement interface, respect Quiet Hours,
+Address Book data stays under its independent app owner and survives any relay
+message purge. Speech must use the scoped feature-announcement interface,
+respect Quiet Hours,
 cancel when the relay view closes, and remain optional when speech is
 unavailable. Media controls must remain usable by touch at kiosk resolution,
 release playback resources on navigation, and preserve relay operation when a
-codec or visualizer is unavailable. Stage 14 acceptance requires focused
+codec or visualizer is unavailable. Stage 17 acceptance requires focused
 persistence, restart, UI, destructive-confirmation, resync-suppression,
 force-retrieval, contact-resolution, speech, and physical touch tests. Stop at
-the Stage 14 gate when those pass.
+the Stage 17 gate when those pass.

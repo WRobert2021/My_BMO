@@ -1,13 +1,13 @@
 # iMessage Relay Progress
 
 current_stage: 13
-current_chapter: voice sending and wake accepted by report; ordinary request capture correction
-state: adaptive_pcm_capture_locally_verified_pi_retest_pending
-next_action: On the current kiosk, copy bmo/audio.py, bmo/audio_input.py, and bmo/runtime_voice.py together and restart. Say a short request after Hey BMO, then stay quiet; expect adaptive buffering/level/completion logs and Transcribing state. Capture uses 1.5 s silence and adaptive 30 s sample/elapsed caps. No iPhone/dependency/model update. Recipient voice playback/duration, video, media replies, and reactions remain open.
-last_verified: 2026-12-02
-last_physical_acceptance: 2026-12-02
-physical_acceptance_provenance: operator reports photo plus recorded-audio send success and Hey BMO activation; exact native GUID/recipient receipt/playback not independently inspected; full earlier new-text evidence is 2026-10-02
-last_operator_report: 2026-12-02, relay records/sends audio and Hey BMO wakes at score 0.82; wake/voice negotiate 250 ms. Ordinary request remains LISTENING at Recording (Adaptive) during roughly ten seconds; transcription was not reached in the supplied log.
+current_chapter: Stage 13 outbound acceptance; later stages reorganized
+state: stage_13_text_media_validation_open_reactions_deferred_to_16
+next_action: Finish reviewed video/playback, native media-reply placement, recipient voice playback/duration, and the applicable text/media failure/cleanup matrix. Reactions are no longer a Stage 13 requirement. Planned next stages: 14 sender conversations, 15 standalone Address Book app, 16 outbound reactions, 17 relay polish. This is roadmap planning, not authorization to implement those stages now.
+last_verified: 2026-12-03
+last_physical_acceptance: 2026-12-03
+physical_acceptance_provenance: operator reports photo plus recorded-audio send success, Hey BMO activation, and the ordinary request-capture correction working; no independent new GUID/recipient playback audit; full earlier new-text evidence is 2026-10-02
+last_operator_report: 2026-12-03, defer outbound reactions, add a sender-conversation stage, and plan the Address Book as a separate app rather than relay-owned UI/data. The preceding request-capture fix remains reported working; no new device acceptance supplied.
 device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media/composition/conversation methods and signatures on 2026-12-02
 
 ## Stage index
@@ -20,8 +20,11 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
 | 10 | complete | opt-in kiosk receiver/UI lifecycle accepted |
 | 11 | complete | plugin package consolidation and full physical suite accepted |
 | 12 | complete | event-driven incoming phone push, kiosk presentation, maintenance, and physical acceptance passed |
-| 13 | in progress | text/replies, photo and recorded-audio send success reported; wake activation works; core adaptive request retest pending; video/playback/media-reply gates and reactions remain open |
-| 14 | planned | media controls, speech, contacts, and kiosk-only deletion/retrieval polish; not authorized |
+| 13 | in progress | text/replies/photo/recorded-audio sends and request-capture fix reported working; finish video/playback/media-reply and applicable failure/cleanup checks; reactions deferred |
+| 14 | planned | one sender-based conversation with retained incoming/outgoing history; future implementation |
+| 15 | planned | independent Address Book BMO menu app/plugin; optional neutral name lookup for relay |
+| 16 | planned | native/UI outbound reaction add/remove for exact source-message parts |
+| 17 | planned | media controls, message speech, and kiosk-only deletion/retrieval polish; contact lookup optional |
 
 ## Accepted baseline
 
@@ -39,6 +42,9 @@ device_api_evidence: iOS 15.1; operator's read-only probe confirms ChatKit media
   sending and Hey BMO activation working. The supplied log confirms native-rate
   voice capture and wake score 0.82, then entry into core adaptive recording.
   Recipient playback/duration and media-reply placement were not audited.
+- On 2026-12-03 the operator reported the ordinary request-capture correction
+  working. This closes the reported post-wake recording blocker without
+  claiming a new independent device trace or full stability matrix.
 - Deployment, lookup correction, earlier checks, and retired experiments are in
   [Stage 13 history](history/stage_13.md). The current implementation does not
   reuse any consumed physical-send authorization.
@@ -81,8 +87,9 @@ written Stage 13 scope to recorded voice.
   audio while preserving IDs/digests/states and resumable uploads. Staging is
   bounded to 512 MiB reserved bytes/64 uploads. New sessions prune uploads idle
   for 24 hours except executing work; terminal command identity is retained.
-- Groups, SMS/MMS fallback, and reactions remain rejected. Stage 14 remains
-  planned and unauthorized. Native preflight checks media separately; normal
+- Groups, SMS/MMS fallback, and outbound reactions remain rejected. Reactions
+  move to Stage 16; incoming tapback display stays accepted. Stages 14–17 are
+  planned only. Native preflight checks media separately; normal
   service startup still text-preflights independently so optional media failure
   cannot stop accepted text or incoming delivery.
 
@@ -123,29 +130,24 @@ written Stage 13 scope to recorded voice.
   reported, as is recorded-audio sending; video/playback/media-reply gates remain open. Prior candidate history
   is opt-in below.
 
-## Current ordinary-request capture correction
+## Remaining Stage 13 work
 
-- Wake and recorded-message capture now work by operator report/log. The new
-  stop is the separate core `AudioRecorder` path, before Whisper. Ten seconds
-  alone does not establish a hang: the old fixed energy gate could wait 30 s
-  with continued sound; callback-count timing could wait indefinitely if
-  callbacks stopped. No RMS/endpoint data for that attempt was supplied.
-- Core adaptive/PTT recording now shares `open_pcm_input` with feature capture:
-  configured device, buffered mono int16, owner-thread close, and cancellation/
-  data-gap checks. No legacy callback, global stop, startup sleep, or initial
-  speech discard. The existing silence threshold stays 0.006; sample counts
-  measure 1.5 s quiet and preserve mode initial silence. Adaptive recording has
-  30 s sample/elapsed bounds checked between reads. PTT still ends on release.
-- One `Adaptive input` snapshot and a `Capture complete` summary expose only
-  counts, RMS levels, and end reason. Valid WAV bytes/rate are preserved;
-  cancelled/interrupted data never reaches Whisper. THINKING/`Transcribing...`
-  is set after capture closes, before transcription; empty-result retry remains.
-- Tests cover short initial speech, silence/no-speech, continuous sound, slow
-  input, corrupt/gapped input, cancellation/PTT, and real-recorder-to-runtime
-  routing with invented PCM. No physical microphone was accessed by tools.
-  Native read/open hangs and actual Pi request processing remain unverified.
-  The [capture/update guide](../../shared/microphone_capture.md) lists the
-  current three-file update. Phone protocol/package and dependencies are unchanged.
+- **Scope revision:** outbound reaction add/remove is deferred to Stage 16 and
+  does not block Stage 13. Existing protocol/state scaffolding and incoming
+  tapbacks are retained; no runtime behavior changed for this planning update.
+- **Implemented, awaiting device acceptance:** video sending/recipient playback,
+  attachment replies in the correct thread, and recipient voice playback/
+  duration. New photo and recorded-audio sending are already operator-reported
+  working. No new implementation is implied solely by these unverified checks.
+- **Final applicable-path matrix:** duplicate/lost-response/restart/offline,
+  failure isolation, cancellation/cleanup, and terminal uncertainty. Local
+  coverage already passes; remaining real-device text/reply/media cases
+  must be closed before Stage 13 acceptance. Retain rollback artifacts until
+  the media gates pass.
+- The ordinary request-capture correction is now operator-accepted. Its
+  implementation/lifecycle is in the [capture guide](../../shared/microphone_capture.md)
+  and completed evidence in [history](history/stage_13.md). No runtime change
+  is needed merely to record this acceptance.
 
 ## Deployment, cleanup, and remaining gates
 
@@ -179,9 +181,11 @@ written Stage 13 scope to recorded voice.
   recipient playback was performed by this implementation. Device preflight,
   real Pi touch/capture/audio, photo recipient evidence, video/voice delivery and media-reply thread
   placement require operator verification. Stage 13 remains open.
-- Reaction add, then remove, is the remaining implementation after attachment
-  acceptance. Every new physical action needs its own exact reviewed target/
-  content; an uncertain result never authorizes an automatic retry.
+- After Stage 13 acceptance, Stage 14 is the planned sender-conversation UI;
+  Stage 15 owns the independent Address Book, Stage 16 outbound reactions, and
+  Stage 17 the former polish work. The [roadmap](roadmap.md) defines their gates.
+  Every new physical action needs an exact reviewed target/content; uncertainty
+  never authorizes an automatic retry.
 
 ## Verification
 
@@ -241,8 +245,10 @@ written Stage 13 scope to recorded voice.
 
 `docs/issues/Issues.txt` remains an existing locally excluded operator list.
 Keyboard/dictation is still shared input backlog; recording a voice attachment
-is distinct from dictation. Address-book work remains Stage 14, and other
-plugin issues remain separate.
+is distinct from dictation. Sender conversation grouping is Stage 14; the
+Address Book moves to its own BMO app/plugin in Stage 15. The relay uses only
+optional neutral lookups and owns no contact store/UI. Other plugin issues
+remain separate. No Address Book plugin is implemented or registered yet.
 
 Do not read/edit private configuration, credentials, relay messages, or
 attachments during agent work; use tracked examples and invented fixtures.

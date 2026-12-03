@@ -71,8 +71,9 @@ counts, levels, and a bounded end reason. They distinguish quiet/no-speech,
 continuous sound reaching the limit, cancellation, and input failure without
 paths or speech. `RuntimeVoiceTurnExecutor` sets THINKING/`Transcribing...`
 after capture closes and before Whisper runs; empty-result mode retry behavior
-is retained. Normal command processing after the new capture still needs Pi
-verification.
+is retained. On 2026-12-03 the operator reported this request-capture fix working
+on the Pi. This is operator acceptance; a new diagnostic trace and long-running
+stability were not independently inspected.
 
 The runtime's `MicrophoneCoordinator` and `CoordinatedAudioRecorder` own a
 single device lease for wake/adaptive/PTT input and optional menu capture.

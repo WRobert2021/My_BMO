@@ -86,9 +86,9 @@ authorizes deletion of kiosk history.
   chats, permissions, or Apple process state.
 - Never issue INSERT/UPDATE/DELETE, DDL, checkpoint, journal-mode mutation,
   VACUUM, or attachment modifications against Apple's Messages storage.
-- Stage 12 observation never sends or changes Messages. Stage 13 may request a
-  send or reaction only through the separately owned authenticated outbound
-  executor and verified Apple service interface; it never obtains database
+- Stage 12 observation never sends or changes Messages. Stage 13 text/media
+  sends and planned Stage 16 reactions use only the separately owned
+  authenticated outbound executor and verified Apple service interface; it never obtains database
   write authority.
 - Use SQLite URI `mode=ro`, `PRAGMA query_only=ON`, and one read transaction.
   Do not use `immutable=1` for a changing WAL database.
@@ -148,9 +148,9 @@ exact status query may resolve it.
 Every destination carries canonical explicit recipients. Replies additionally
 carry the exact chat and source-message identity. Media commands carry only
 bounded blob metadata and digests on the command wire; neither side accepts a
-filesystem path from its peer. Reactions bind to a stable source-message ID and
-part index. UI confirmation must display the destination and content kind
-before a command is queued.
+filesystem path from its peer. Reserved Stage 16 reaction commands bind to a
+stable source-message ID and part index. UI confirmation must display the
+destination and content kind before a command is queued.
 
 Read-only phone discovery proved that standalone Python can load the messaging
 frameworks and connect to IMDaemon but cannot obtain SpringBoard's usable
@@ -162,7 +162,7 @@ the restricted service. A trusted installer-created identity marker bridges
 the Procursus-only numeric service identity into SpringBoard, and the fixed
 socket address uses the short `/var/jb` rootless path to remain within Darwin's
 Unix-socket limit. Package `0.1.5` passed full physical new-text acceptance.
-Current local helper `0.1.7` additionally supports an
+Reply helper `0.1.7` introduced support for an
 explicit reply against an existing chat/message, with read-only source checks,
 native thread resolution, and fail-closed handling of ambiguous parts. The
 public wire shape is unchanged. The helper returns a generated GUID, and the
@@ -186,7 +186,31 @@ audit was performed. Candidate `0.1.8` implements photo/video/recorded-voice exe
 path-free descriptor handoff, native private-cache copies, Apple-owned import,
 and exact message/attachment evidence. Its phone database migration admits
 audio while preserving the durable ledger; deployment/physical attachment
-acceptance remains open. Reactions remain unfinished Stage 13 work.
+acceptance was initially open. Later operator reports accepted photo and
+recorded-audio sends after `0.1.12`; remaining device checks are in progress.
+The roadmap now defers outbound reactions to Stage 16 rather than Stage 13.
+
+## Planned conversation and Address Book ownership
+
+Stage 14 will replace the current bounded incoming-only presentation with a
+sender-conversation inbox and paged retained history, including outgoing
+records/states after verifying source coverage. Conversation identity is based
+on stable normalized participants, not a display name. Source message/chat/part
+identities remain intact for exact reply/reaction targeting; presentation
+grouping never rewrites Apple data or silently merges people with equal names.
+
+Stage 15 plans an independently registered Address Book BMO app/plugin with its
+own menu, config, private store, UI, validation, lifecycle, and tests. It is not
+implemented or required for relay startup/sending/threading. Any relay contact
+name integration uses a small neutral read-only lookup, discovered lazily and
+isolated on failure; the relay neither constructs the app nor owns/accesses its
+contact database. Contract/API/normalization ownership is finalized during
+that implementation, not fabricated as an already callable provider. Contacts
+remain independent of relay message deletion/purge.
+
+Stage 16 owns outbound reaction execution. Stage 17 owns the former media/
+speech/local-retention polish, with optional Address Book name lookup. The
+[roadmap](roadmap.md) owns these planned scopes and implementation gates.
 
 See [progress](progress.md) for the later repository audit and the distinction
 between local verification and recorded device acceptance.

@@ -103,7 +103,10 @@ state only. The message model changes only when feed content changes and
 preserves a non-top scroll position.
 
 Each feed item retains its stable message ID, chat ID, and participant IDs for
-Stage 13 reply/reaction preparation. Viewing or selecting an item cannot send.
+Stage 13 reply preparation and reserved Stage 16 reaction targeting. Viewing or
+selecting an item cannot send. Stage 14 plans a sender-conversation inbox and
+paged history in place of this recent-message feed; Stage 15's Address Book is
+an independent app with optional name lookup, not a relay-owned contact store.
 When the optional outbound coordinator is available, **NEW MESSAGE** and reply
 actions open a composer, resolve context from the current feed, and show a
 separate exact recipient/text review. Only the matching one-shot **SEND**

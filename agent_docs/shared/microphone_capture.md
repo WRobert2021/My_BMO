@@ -105,6 +105,13 @@ stays open, collect those metadata lines; do not share private WAVs or archives.
 `limit`/`deadline` can indicate continued sound, while `no_speech` means nothing
 crossed the unchanged RMS threshold. Driver hangs are not masked by the deadline.
 
+On 2026-12-03 the operator reported the ordinary request-capture fix working.
+The post-wake recording blocker is closed by that report. The update/check
+instructions above remain useful for troubleshooting; no additional code or
+phone deployment is needed merely to record acceptance. Recipient playback/
+duration, remaining relay media paths, and long-running stability still need
+their own checks.
+
 The 2026-12-02 operator comparison, with BMO stopped, measured current wake
 settings at 80 ms actual latency with 32 reads/2 overflows in roughly three
 seconds. The proposed 250 ms/host-selected-block trials measured 37 wake reads
@@ -163,5 +170,5 @@ The explicit blocking-I/O headroom follows
 numeric latency and host block settings are documented by
 [sounddevice](https://python-sounddevice.readthedocs.io/en/latest/api/streams.html).
 Local validation uses invented PCM and fake devices. Pi microphone audibility,
-continued wake recognition, recipient playback, and ordinary request capture/
-transcription remain physical checks beyond the reported voice-send/wake success.
+continued wake recognition, recipient playback, and stability remain physical
+checks beyond the reported voice-send/wake/request-capture success.

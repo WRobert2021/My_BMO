@@ -45,9 +45,12 @@ Recipient voice playback/duration, video, media replies, and long-running Pi
 verification remain open. Ordinary request capture then remained LISTENING for
 the operator's roughly ten-second observation. That older core callback path
 now shares the buffered reader, with sample/elapsed bounds and a visible
-Transcribing state; its post-wake request flow needs a Pi retest.
-Reactions remain unfinished. Stage 14 is
-planned but not authorized.
+Transcribing state. On 2026-12-03 the operator reported that fix working; the
+post-wake request-capture blocker is closed by operator acceptance.
+Outbound reactions are deferred to Stage 16 and no longer block Stage 13.
+The current roadmap plans sender conversations in Stage 14, a standalone
+Address Book app in Stage 15, and the remaining relay polish in Stage 17.
+These are future implementation stages; incoming tapback display is retained.
 
 ## Ownership
 
@@ -143,8 +146,8 @@ The source cache is mobile-owned Library/Caches (0700/files 0600), cleaned per
 request/startup/removal. Version-3 runtime diagnostics contain bounded
 stage/result/path-relation/error enums and boolean/null file-check outcomes; diagnostic failure cannot affect send.
 The standalone `native_sender/inspect_media_api.py` is import/resource-free.
-Groups/reactions remain rejected; wire/schema 2 and phone Python runtime are
-unchanged by the native correction.
+Outbound groups/reactions remain rejected; wire/schema 2 and phone Python
+runtime are unchanged by the native correction.
 The `0.1.11` prefix-only rejection reached a native registered file outside the
 presumed permanent SMS store, before ownership/hash checks. That directory
 assumption is retired. `0.1.12` requires native GUID provenance, private native-
@@ -230,10 +233,14 @@ and kiosk code updated/restarted, then reported replies working after the
 `0.1.7` correction/update instructions. This is operator-reported acceptance;
 the operator subsequently reported photo sending without error after the
 `0.1.12` procedure and recorded audio sending after the buffered-microphone
-update. Wake activation also passed by operator report/log. Video, recipient
-voice playback/duration, media-reply acceptance, and reactions remain open.
-Ordinary request capture after wake is the current core correction; the
-shared capture guide lists its three-file kiosk update and verification.
+update. Wake activation also passed by operator report/log. Stage 13 video,
+recipient voice playback/duration, and media-reply acceptance remain open.
+Ordinary request capture after wake was also reported fixed on 2026-12-03.
+Stage 13 now ends after its remaining text/media acceptance and device checks;
+native/UI reaction add/remove moves to Stage 16. Stage 14 will add sender-based
+conversation history. Stage 15's Address Book is a separate, independently
+enabled BMO app with its own store/UI and optional neutral name lookup; it is
+not implemented. Stage 17 retains media/speech/local-management polish.
 See [progress](progress.md) for exact results, limits, and remaining gates.
 
 Read `architecture.md` for safety boundaries, `roadmap.md` for stage

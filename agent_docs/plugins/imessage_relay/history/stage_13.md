@@ -323,3 +323,40 @@ was independently established as the specific live cause.
 The buffering checkpoint passed 943 tests/2 skips/10046 subtests. Current
 adaptive-capture verification and remaining Pi test are in progress; its three
 kiosk files require no iPhone, dependency, model, or threshold change.
+
+## Ordinary request-capture fix accepted by operator, 2026-12-03
+
+The operator reported the request-capture fix working, closing the post-wake
+LISTENING blocker by that report. No new diagnostic trace or long-running
+stability/recipient-playback result was supplied. The prior implementation run
+passed 955 tests, 2 skips, and 10048 subtests; the focused capture/runtime run
+passed 77 tests and 23 subtests. This acceptance update changes documentation
+only and does not claim another test run or physical action.
+
+Remaining Stage 13 work is native/UI standard reaction add/remove, video and
+media-reply device acceptance, recipient voice playback/duration, and the
+applicable failure/restart/duplicate/uncertainty/cleanup matrix. Text, reply,
+photo, and recorded-audio send success are already reported/accepted as recorded
+above. Stage 14 remains a later authorization gate.
+
+## Roadmap reorganization requested on 2026-12-03
+
+After the request-capture acceptance, the operator moved outbound reactions out
+of Stage 13, requested one sender-based conversation/thread instead of a
+per-message feed, and preferred the Address Book as a separate app. The revised
+roadmap assigns Stage 14 to conversation history, Stage 15 to an independent
+Address Book BMO menu app/plugin, Stage 16 to outbound reaction add/remove, and
+Stage 17 to the remaining former Stage 14 media/speech/retention polish.
+
+Stage 13 now completes after its remaining text/media device and failure/
+cleanup matrix, without outbound reactions. Existing incoming tapback display
+and canonical reaction scaffolding/tests are retained. The Address Book is not
+implemented or registered: it will own its store/UI/lifecycle, and the relay
+will consume only optional neutral name lookup. Stage 14 conversation identity
+must remain independent of contact display names and preserve exact native
+message/chat/part context for sends/replies.
+
+This entry supersedes earlier remaining-work lists/stage meanings above for
+future planning. It records documentation changes only; no source, schema,
+plugin, dependency, or phone deployment changed. Current scopes/gates live in
+`../roadmap.md` and current state in `../progress.md`.

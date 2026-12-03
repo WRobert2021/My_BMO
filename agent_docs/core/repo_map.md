@@ -60,7 +60,15 @@ map. Plugin overviews contain only their local subset.
 | GalaxyRVR | feature | `bmo.features.galaxy_rvr` | `galaxy_rvr_config.py` | GalaxyRVR Qt/Tk | snapshots only | joystick/network/photo workers while open | `test_galaxy_rvr.py` |
 | Pup Pairs | mode | `bmo.modes.matching_game` | mode settings | Matching Qt/Tk | score history | mode/UI lifecycle | `test_matching_game.py`, `test_modes.py` |
 | Twenty Questions | mode | `bmo.modes.twenty_questions` | mode settings | Twenty Questions Qt/legacy | learned JSONL/history JSON | model calls during mode | `test_twenty_questions.py`, `test_modes.py` |
-| iMessage Relay | feature/service, experimental | opt-in `bmo.features.imessage_relay`; nested `relay`, `receiver`, `outbound`, and `tools` packages | receiver/control examples plus disabled incoming/outbound feature gates | Relay Qt feed, embedded media, reactions, and confirmed text composer | receiver SQLite, published media, and optional outbound SQLite | receiver listener, phone-control worker, and optional outbound submission worker | `test_imessage_*.py` |
+| iMessage Relay | feature/service, experimental | opt-in `bmo.features.imessage_relay`; nested `relay`, `receiver`, `outbound`, and `tools` packages | receiver/control examples plus disabled incoming/outbound feature gates | Relay Qt incoming feed, embedded media/tapbacks, and confirmed text/media composer | receiver SQLite, published media, and optional outbound SQLite | receiver listener, phone-control worker, and optional outbound submission worker | `test_imessage_*.py` |
+
+Planned ownership (no new plugin registered): the
+[roadmap](../plugins/imessage_relay/roadmap.md) assigns sender-conversation
+presentation to the relay in Stage 14 and a standalone Address Book app/plugin
+to Stage 15. The Address Book will own its menu, configuration, private store,
+UI, lifecycle, and tests; the relay will consume only optional neutral name
+lookup. Add the app's actual source/test ownership and dedicated docs when it
+is implemented. Outbound reactions move to Stage 16 and relay polish to Stage 17.
 
 ## Relay and tooling
 
